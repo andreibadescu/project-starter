@@ -1,0 +1,56 @@
+#!/bin/sh
+# Create a new, empty-history Git project. Never merge into an existing path.
+set -eu
+usage() {
+    echo 'Usage: ./start {game|web|cli|infra|general} NEW_DIRECTORY' >&2
+    exit 2
+}
+[ "$#" -eq 2 ] && [ -n "$2" ] || usage
+case "$1" in
+    game) proof='Play one complete loop. Check pause, restart and input responsiveness at the target frame rate.' ;;
+    web) proof='Exercise a primary user journey on narrow and wide screens. Test keyboard navigation and a failed request.' ;;
+    cli) proof='Run against a temporary fixture. Check output, exit status, invalid input and a repeat invocation.' ;;
+    infra) proof='Render or validate locally. Inspect the proposed diff, target, recovery path and behavior on a second run. Keep live apply outside ./check.' ;;
+    general) proof='Demonstrate a useful result from a clean checkout and check one realistic failure.' ;;
+    *) usage ;;
+esac
+case "$2" in
+    /*) target=$2 ;;
+    *) target=$PWD/$2 ;;
+esac
+
+cd -P "$(dirname "$0")/template"
+command -v git >/dev/null 2>&1 || { echo 'Git is required.' >&2; exit 1; }
+mkdir "$target"
+mkdir -p "$target/openspec" "$target/.agents/skills"
+cp AGENTS.md .gitignore check "$target/"
+chmod +x "$target/check"
+cp openspec/config.yaml "$target/openspec/"
+for skill in adversarial-review resume-work; do
+    mkdir "$target/.agents/skills/$skill"
+    cp ".agents/skills/$skill/SKILL.md" "$target/.agents/skills/$skill/"
+done
+
+cat > "$target/README.md" <<BRIEF
+# $(basename "$target")
+
+## First outcome
+
+Who is this for? What should they accomplish in the first working version?
+Name one observable success, one failure case and one thing to leave out.
+
+## Run locally
+
+Replace this section with the prerequisites and the shortest working example.
+Document deployment targets only when relevant. Keep credentials outside Git.
+
+## Verify
+
+Wire the first meaningful automated test into \`./check\`. Until then it exits 2.
+
+$proof
+BRIEF
+
+git init -q -b main "$target"
+printf 'Created a %s project in %s\n' "$1" "$target"
+printf '%s\n' 'Open the new directory. Give your agent the first outcome and ask it to read AGENTS.md.'

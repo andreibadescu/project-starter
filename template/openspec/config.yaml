@@ -1,0 +1,10 @@
+schema: spec-driven
+rules:
+  proposal:
+    - State who benefits, the observable outcome, and what is out of scope.
+  specs:
+    - Include a concrete failure or boundary scenario where behavior can go wrong.
+  design:
+    - Record consequential choices and tradeoffs. Cover recovery if state can be lost.
+  tasks:
+    - Order small, independently verifiable tasks by dependency. Name the check for each.

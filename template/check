@@ -1,0 +1,19 @@
+#!/bin/sh
+# The project owns this command. Keep it deterministic and safe to run locally.
+set -eu
+cd -P "$(dirname "$0")"
+
+git diff --check
+git diff --cached --check
+
+if [ -d openspec/changes ] || [ -d openspec/specs ]; then
+    if command -v openspec >/dev/null 2>&1; then
+        OPENSPEC_TELEMETRY=0 openspec validate --all --strict
+    else
+        echo 'OpenSpec CLI unavailable. Review the Markdown manually and report this gap.' >&2
+    fi
+fi
+
+# Replace the next two lines with the real project checks. Propagate failures.
+echo 'Project checks are unconfigured. Edit ./check to run the first real test.' >&2
+exit 2
