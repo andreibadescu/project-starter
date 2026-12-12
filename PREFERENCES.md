@@ -5,6 +5,9 @@ identifiers, private paths and live configuration out of this file.
 
 - Solo with Codex or Devin. Prefer small changes, local commits and private GitHub
   backups. Skip issues and PRs. Ask only when the answer changes the outcome or risk.
+- Commit and tag only as the owner, SSH-signed with the owner's key. No
+  `Co-Authored-By`, `Generated with` or other agent attribution lines, including
+  merges and amended commits. Rewriting published history needs explicit approval.
 - Apple Silicon Mac, 24 GB. Never develop on or install tools on the macOS host.
   Use ARM64 Docker containers in Colima or a VM for checkouts, tools, tests and
   scans. Stream sources in rather than mounting host folders. Provision pinned RTK
