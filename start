@@ -65,8 +65,19 @@ configure_local() {
         (set -C; cat > "$hooks/pre-commit" <<'HOOK'
 #!/bin/sh
 set -eu
-ignored=$(git ls-files --cached --ignored --exclude-per-directory=.gitignore)
-[ -z "$ignored" ] || { echo 'Review tracked files matching .gitignore before committing.' >&2; exit 1; }
+# Check both local and staged rules, including partially staged nested .gitignore files.
+check_ignores() {
+    ignored=$(git "$@" ls-files --cached --ignored --exclude-per-directory=.gitignore)
+    [ -z "$ignored" ] || { echo 'Review tracked files matching .gitignore before committing.' >&2; exit 1; }
+}
+check_ignores
+(
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    git ls-files -z -- ':(glob)**/.gitignore' > "$tmp/list"
+    git checkout-index --prefix="$tmp/rules/" -z --stdin < "$tmp/list"
+    [ ! -d "$tmp/rules" ] || check_ignores --work-tree="$tmp/rules"
+)
 exec git diff --cached --check --no-ext-diff --no-textconv
 HOOK
         )

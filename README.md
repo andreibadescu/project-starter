@@ -21,8 +21,9 @@ Open the new folder in Codex or Devin and describe the idea. For example, try th
 
 The starter creates fresh Git history on `main`. It installs no tools and sets no
 remote. Creation and relinking install a Git-only pre-commit hook by default.
-It checks tracked files against project ignores and staged changes for whitespace
-and conflict markers. Existing hooks take precedence. Append `--no-hook` to skip
+It checks tracked files against both staged and working-tree ignore rules and
+rejects staged whitespace errors and conflict markers. Existing hooks take
+precedence. Append `--no-hook` to skip
 installation for this invocation. The old `--hook` flag still works.
 
 ## Development environment

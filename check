@@ -163,6 +163,22 @@ expect_exit 0 "$root/start" --link 'hook test' --no-hook
     expect_exit 1 git commit -qm rejected
     grep -q 'matching .gitignore' "$tmp/output"
     git rm -q --cached .local/config
+    git add .gitignore
+    touch .env
+    git add -f .env
+    echo '!.env' >> .gitignore
+    expect_exit 1 git commit -qm rejected
+    grep -q 'matching .gitignore' "$tmp/output"
+    git restore --worktree .gitignore
+    git rm -q --cached .env
+    mkdir 'nested rules'
+    echo private > 'nested rules/.gitignore'
+    touch 'nested rules/private'
+    git add -f 'nested rules'
+    rm 'nested rules/.gitignore'
+    expect_exit 1 git commit -qm rejected
+    grep -q 'matching .gitignore' "$tmp/output"
+    git rm -q --cached 'nested rules/private'
     printf 'bad  \n' > note
     git add note
     echo clean > note
@@ -613,6 +629,11 @@ export FAIL_SCAN=image/vuln
 expect_exit 23 ./flow ship ready "$review" image "$archive"
 unset FAIL_SCAN
 expect_exit 0 ./flow ship ready "$review" image "$archive"
-[ "$(wc -l < "$tmp/test.calls")" -eq 3 ] || fail 'Expected one project test per full check'
+(
+    cd "$tmp/archive"
+    export IMAGE="$PWD/app build.tar"
+    expect_exit 0 "$tmp/ship/flow" ship ready "$review" image 'app build.tar'
+)
+[ "$(wc -l < "$tmp/test.calls")" -eq 4 ] || fail 'Expected one project test per full check'
 [ ! -e "$tmp/docker.calls" ] && [ ! -e "$tmp/filter.calls" ] || fail 'Guest checks invoked Docker or exploration filters'
 echo 'OK  flow propagates source and container failures and accepts a clean run'

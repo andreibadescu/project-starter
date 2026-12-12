@@ -1,7 +1,6 @@
 #!/bin/sh
 # Verify one reviewed change. Planning and progress stay in OpenSpec.
 set -eu
-cd -P "$(dirname "$0")"
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 usage() {
     echo 'Usage: ./flow NAME ready REVIEWED_SHA [security | image IMAGE.tar]' >&2
@@ -14,7 +13,12 @@ dir=openspec/changes/$1
 tasks=$dir/tasks.md
 reviewed=$3
 shift 3
-case "${1-}:$#" in :0|security:1|image:2) ;; *) usage ;; esac
+case "${1-}:$#" in
+    :0|security:1) ;;
+    image:2) case "$2" in /*) ;; *) set -- image "$PWD/$2" ;; esac ;;
+    *) usage ;;
+esac
+cd -P "$(dirname "$0")"
 
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 [ "$(git rev-parse --show-toplevel)" = "$PWD" ] || fail 'Run from a project with its own Git repository.'
