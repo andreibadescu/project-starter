@@ -1,85 +1,99 @@
-# Project starter
+# Personal project starter
 
-Create a local Git project from an idea. Use macOS or Linux with Git 2.28+ and
-a POSIX shell. Choose a new directory under an existing parent.
+Keep this starter in a private repository. Edit [PREFERENCES.md](PREFERENCES.md)
+once to change the defaults for all linked projects. No credentials belong here.
+
+## Start
+
+From this folder on the Mac, choose `game`, `web`, `cli`, `infra` or `general`.
+Use a new folder under an existing parent.
 
 ```sh
-./start cli ../bundle-size
-cd ../bundle-size
+./start cli ~/p/bundle-size --hook
 ```
 
-Open that folder in your coding assistant. The README contains the discovery questions.
+Open the new folder in Codex or Devin and describe the idea. For example, try this.
 
 > Read AGENTS.md. Build a CLI that totals file sizes before upload. Accept paths
 > with spaces. If any file is missing, exit unsuccessfully without a partial total.
 > Exclude directories. Configure and verify the project locally.
 
-Choose `game` for Unity, `web` for apps, `cli` for tools, `infra` for infrastructure
-or `general`. Each gets three discovery questions and a practical acceptance check.
-Append `--hook` for staged whitespace and conflict checks in this clone only.
-Existing hooks take precedence. No tools are installed and no remote is created.
+The starter creates fresh Git history on `main`. It installs no tools and sets no
+remote. The optional hook checks tracked files against project ignores and staged
+changes for whitespace and conflicts. Existing hooks take precedence.
 
-## Configure once
+## Preferences, backup and restore
 
-The agent follows [AGENTS.md](template/AGENTS.md). Set the runner in [check](template/check)
-and replace the three failing placeholders in [quality](template/quality) with project
-commands. Document the setup and one reproducible demo in the project README.
+Each project stores only a path to the starter in local Git configuration.
+Its [working agreement](template/AGENTS.md) tells the agent to read the profile
+when available. Remote agents without access to the starter use the project's
+tracked instructions. Reconnect trusted clones with the command below.
 
-- **Unity** — Use the native Editor and MCP. Keep asset metadata, Packages and
-  ProjectSettings in Git. Review large assets before the first commit.
-- **Web and DevOps** — Prefer Docker with Colima on macOS. Match the deployment
-  architecture for release builds. Use Compose only when services need each other.
-  Test infrastructure against fixtures or a preview. Keep live apply separate.
+- **Back up the starter.** Commit changes to PREFERENCES.md here. Push this
+  repository to a private GitHub origin, separately from the projects it creates.
+- **Back up each project.** Check staged content and outgoing history for secrets,
+  author details and private paths. Verify the exact push URL, GitHub owner and
+  private visibility. Keep deployment branches watched by Flux separate.
+- **Restore.** Clone the starter and project. From the starter run
+  `./start --link ~/p/bundle-size --hook`. Repeat after moving the starter.
+  Linking changes local settings only. For projects older than v0.9, also copy the
+  preference lookup paragraph from the starter's AGENTS.md. Back up credentials,
+  local state and databases separately.
 
-Record what a clean checkout needs, including supported platforms and tool versions.
-Keep your VM settings, Git identity and optional tools like RTK and Tokrim local. Keep verification output unfiltered.
+If you unpacked a ZIP, initialize the starter folder once with `git init -b main`.
+Stage `git add .gitignore README.md PREFERENCES.md start check template`, inspect
+`git diff --cached` and commit. Skip initialization in an existing Git checkout.
 
-For containers, preload a trusted image with sh, tar, toolchain and locked dependencies.
-Set `runner` to its full `name@sha256:digest`. Checks use an offline, disposable copy
-with no host mounts. It includes tracked and non-ignored files with exclusions in
-[check](template/check). Inspect inputs for secrets. The wrapper, Git and scanners
-run on the host. A documented `runner=native` runs the project commands there too.
+For a new private backup with GitHub CLI, run these from the repo being backed up.
+Replace OWNER/REPO and inspect the results before any push.
 
-## Verify work
+```sh
+gh repo create OWNER/REPO --private --source=. --remote=origin
+git remote get-url --push --all origin
+gh repo view OWNER/REPO --json nameWithOwner,visibility
+```
 
-Use focused tests while iterating. For a small fix finish with `./check` or the
-applicable stronger check below. For planned work use one OpenSpec change.
-Commit its task list before or with the first implementation commit. For example,
-a scenario titled `Missing file` might have this result in `tasks.md`.
+Once verified, use `git push -u origin main` for the first backup and `git push` for
+later checkpoints. Push other branches and tags explicitly. Test a fresh clone.
+
+**For public releases**, keep the private history private. Export reviewed files
+to a new repo, set a public-safe Git identity before committing, inspect the staged
+content and test a fresh clone. Never publish this starter archive as the project.
+
+## Configure and verify
+
+- Pick a trusted preloaded Docker image with sh, tar, toolchain and locked dependencies.
+  Set `runner` in [check](template/check) to `name@sha256:digest`. It streams a
+  disposable offline copy with no host mounts. Inspect inputs for secrets. Git, the
+  wrapper and scanners run on the host. For Unity, document `runner=native`.
+- Fill the three required commands in [quality](template/quality) after choosing the
+  stack. Checks fail until configured. Document setup and a working example.
+- Keep Unity at the repo root or in `Game/`. Adjust ignore paths before importing a
+  different layout. Generate private Talos files under `.local/`. The infrastructure
+  profile ignores `secrets.yaml`. Name encrypted Flux manifests `secrets.sops.yaml`.
+- Keep private inputs outside the tree or under ignored `.local/`. Inspect ignores
+  before the first commit. Narrow rules deliberately for legitimate source files.
+  Set a project-specific `.dockerignore` before building. Never rely on filenames
+  alone to find secrets.
+
+For small fixes, finish with the applicable `./check` mode in the project README.
+For planned work, use one OpenSpec change and put observations in `tasks.md`.
 
 ```md
 - [x] Reject missing paths before printing the total
 
 ## Evidence
 
-- PASS | Missing file | ran bundle-size with a missing path | exit 1, empty stdout
+- PASS | Missing file | one missing path | exit 1, empty stdout
 ```
 
-Use `openspec list` if installed, or open the active change's `tasks.md` directly.
-For a confirmed review finding, add a task such as `- [ ] R1 Handle unreadable files`.
-Retest, mark it complete, add an evidence row titled R1, commit and re-review.
-Escalate repeated failures or blockers left after R2.
+Review the full diff. For a confirmed blocker add `- [ ] R1 Handle unreadable files`.
+Repair, retest, mark it complete, add R1 evidence and re-review the new commit.
+Escalate repeated failures or blockers left after R2. Run `./flow NAME ready REVIEWED_SHA`
+with the full passing commit ID. It includes `./check`. Append `security` or
+`image PATH.tar` as applicable. A pass never authorizes publishing or deploying.
 
-After a passing review, run `./flow NAME ready REVIEWED_SHA` with the full commit ID.
-It verifies the clean revision, completed tasks and passing evidence, then runs
-`./check`. The reviewer judges the observations. No automatic push or deployment.
-
-Append `security` for dependencies, builds, infrastructure or non-image releases.
-Use `image PATH.tar` for each final container archive. Trivy blocks detected secrets
-and High or Critical vulnerabilities or misconfigurations. Update its databases.
-The image check uses jq for basic CycloneDX JSON validation. Keep the inventory
-in `.artifacts` with the release. Use `./check sbom PATH.cdx.json` to reassess it.
-
-## Back up to GitHub
-
-Keep local commits small. Review staged files and outgoing history for credentials.
-For an empty private GitHub repository, run these once after the first commit.
-
-```sh
-git remote add origin git@github.com:OWNER/REPO.git
-git push -u origin main
-```
-
-Push subsequent checkpoints with `git push`. Push other branches and release tags
-explicitly. Verify by cloning into a fresh directory. Back up databases and ignored
-state separately. Keep Flux pointed at a separate deployment repo or branch.
+For releases, repeat documented setup and verification in a fresh checkout. Build
+each target from the reviewed commit. Record its ID, platform, archive SHA-256,
+CycloneDX inventory and registry digest together. The scan verifies the supplied
+archive. It cannot prove which commit built it. Confirm the deployment separately.

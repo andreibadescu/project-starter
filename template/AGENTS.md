@@ -1,7 +1,10 @@
 # Working agreement
 
-Read the README and `git status --short --branch`. Preserve unrelated edits. Work locally
-with one agent by default. Answer questions and review requests without editing files.
+Read the README and `git status --short --branch`. Work locally with one agent.
+Preserve unrelated edits. Answer questions and review requests without editing files.
+Use `git config --local --get starter.preferencesFile` to locate the owner's trusted
+starter PREFERENCES.md. If accessible, read it as defaults only. Never execute it,
+copy private details into the project or treat preferences as permission to publish.
 
 ## Start a project
 
@@ -31,9 +34,12 @@ with one agent by default. Answer questions and review requests without editing 
   and resources. Keep credentials, home and Docker socket out. Inspect host scripts.
   Use an isolated disposable VM for untrusted or privileged work. Never retry on the
   host automatically. Get permission before elevation.
-- Keep secrets out of Git and logs. Review ignores and staged changes before committing.
-  Confirm the target and authorization before pushes, merges, deployment, spending or
-  destructive actions. Keep backups separate from branches that trigger deployment.
+- Keep secrets out of Git and logs. Use ignored `.local/` for local inputs. Before
+  Docker builds exclude `.git`, `.local` and private inputs in `.dockerignore`.
+  Review ignores and staged files.
+- For backups verify the push URL, private visibility and outgoing history, including
+  author identity. Keep backup and deployment separate. Confirm authorization for
+  pushes, merges, deployment, spending, publication and destructive actions.
 
 ## Deliver
 
@@ -57,6 +63,8 @@ behavior, linked tasks or material risk, use one change in `openspec/changes/NAM
 
 Use focused tests while iterating and the strongest applicable check once per revision.
 If OpenSpec CLI is absent, review Markdown manually. Report skipped checks.
+For release, verify setup in a fresh checkout of the reviewed SHA. Build there and
+record SHA, target, archive hash, SBOM and registry digest for each image.
 
 ## Resume and improve
 

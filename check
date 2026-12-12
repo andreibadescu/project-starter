@@ -33,9 +33,11 @@ for kind in game web cli infra general; do
     [ -x "$dest/check" ]
     [ ! -e "$dest/start" ]
     [ ! -e "$dest/.git/hooks/pre-commit" ]
-    for file in AGENTS.md .editorconfig check quality flow openspec/config.yaml .agents/skills/adversarial-review/SKILL.md; do
+    for file in AGENTS.md check quality flow openspec/config.yaml .agents/skills/adversarial-review/SKILL.md; do
         cmp "$root/template/$file" "$dest/$file"
     done
+    [ "$(git -C "$dest" config --local --get starter.preferencesFile)" = "$root/PREFERENCES.md" ]
+    [ ! -e "$dest/PREFERENCES.md" ]
     grep -Fq "# $dest" "$dest/README.md"
     sed -n '/^## Discovery$/,/^## Develop$/p' "$dest/README.md" | grep '^- ' > "$tmp/$kind.questions"
     [ "$(wc -l < "$tmp/$kind.questions")" -eq 3 ]
@@ -45,16 +47,29 @@ for kind in game web cli infra general; do
     echo "OK  $kind"
 done
 
-for file in Library/db Logs/log Temp/work UserSettings/config; do
+for file in Library/db Logs/log Temp/work UserSettings/config Game/Library/db Game/UserSettings/a signing.keystore Game.csproj Game.sln; do
     git -C 'sample game' check-ignore -q "$file"
 done
-for file in Assets/Hero.meta Packages/manifest.json ProjectSettings/ProjectVersion.txt; do
+for file in Assets/Hero.meta Packages/manifest.json ProjectSettings/ProjectVersion.txt Assets/Editor/Build/MyBuilder.cs Game/Assets/Scripts/Library/Main.cs Packages/com.example/Editor/Build/Player.cs.meta; do
     if git -C 'sample game' check-ignore -q "$file"; then fail "Lost Unity input $file"; fi
 done
+if git -C 'sample infra' check-ignore -q deploy/worker.yaml; then fail 'Lost deployment manifest'; fi
 for file in node_modules/pkg/index.js dist/bundle.js; do git -C 'sample web' check-ignore -q "$file"; done
-for file in kubeconfig talosconfig private.tfvars private.tfvars.json terraform.tfstate .env-dir/private; do
+for file in kubeconfig cluster.kubeconfig .kube/config talosconfig private.tfvars private.tfvars.json terraform.tfstate .env-dir/private secrets.yaml controlplane.yaml worker.yaml test.tfplan .local/private .mcp.json .codex/config.toml .npmrc id_ed25519 PREFERENCES.md; do
     git -C 'sample infra' check-ignore -q "$file"
 done
+(
+    cd 'sample game'
+    mkdir Assets
+    printf 'fileFormatVersion: 2\n  userData: \n' > Assets/test.meta
+    git add Assets/test.meta
+    expect_exit 0 git diff --cached --check
+    printf '<<<<<<< accidental merge\n' >> Assets/test.meta
+    git add Assets/test.meta
+    expect_exit 2 git diff --cached --check
+    grep -q 'conflict marker' "$tmp/output"
+)
+echo 'OK  Unity metadata permits generated whitespace and rejects conflict markers'
 git init -qb main other
 GIT_DIR="$tmp/other/.git" GIT_WORK_TREE="$tmp/other" "$root/start" cli isolated >/dev/null
 test -d isolated/.git
@@ -63,6 +78,47 @@ echo 'OK  project exclusions and repository isolation'
 
 [ "$(for f in "$tmp"/*.questions; do tail -n 1 "$f"; done | sort -u | wc -l)" -eq 5 ]
 echo 'OK  profile-specific discovery in the README'
+
+# Back up a private starter locally, then confirm clones recover its defaults without app history.
+(
+    cd "$tmp"
+    mkdir "old starter"
+    cp "$root/start" "$root/PREFERENCES.md" "old starter/"
+    cp -R "$root/template" "old starter/"
+    git init -qb main "old starter"
+    echo 'private fixture preference 5613' >> "old starter/PREFERENCES.md"
+    git -C "old starter" add start PREFERENCES.md template
+    git -C "old starter" commit -qm starter
+    git init --bare -qb main private.git
+    git -C "old starter" push -q "$tmp/private.git" main
+    git clone --no-local -q private.git "restored starter"
+    cmp 'old starter/PREFERENCES.md' 'restored starter/PREFERENCES.md'
+    './restored starter/start' web 'test app' >/dev/null
+    prefs=$(git -C 'test app' config --local --get starter.preferencesFile)
+    grep -q 'private fixture preference 5613' "$prefs"
+    echo 'later preference' >> "restored starter/PREFERENCES.md"
+    grep -q 'later preference' "$prefs"
+    mkdir 'test app/.local'
+    echo 'local fixture 2318' > 'test app/.local/config'
+    git -C 'test app' add -A
+    git -C 'test app' commit -qm project
+    git init --bare -qb main app.git
+    git -C 'test app' push -q "$tmp/app.git" main
+    git clone --no-local -q app.git 'restored app'
+    if git -C 'restored app' config --local --get starter.preferencesFile >/dev/null; then fail 'Profile link leaked'; fi
+    if git -C 'restored app' grep -F -q -e "$prefs" -e 'private fixture preference' -e 'local fixture 2318' HEAD; then
+        fail 'Local settings leaked'
+    fi
+    [ ! -e 'restored app/PREFERENCES.md' ] && [ ! -e 'restored app/.local' ]
+    mv 'restored starter' 'moved starter'
+    expect_exit 1 './moved starter/start' --link 'restored app/openspec'
+    expect_exit 0 './moved starter/start' --link 'restored app' --hook
+    prefs=$(git -C 'restored app' config --local --get starter.preferencesFile)
+    cmp "$prefs" 'moved starter/PREFERENCES.md'
+    test -x 'restored app/.git/hooks/pre-commit'
+    test -z "$(git -C 'restored app' status --porcelain)"
+)
+echo 'OK  separate private preference backup, clean project clone and moved starter relink'
 
 expect_exit 2 "$root/start" unknown unused
 [ ! -e unused ]
@@ -76,6 +132,12 @@ expect_exit 0 "$root/start" web 'hook test' --hook
 (
     cd 'hook test'
     [ -x .git/hooks/pre-commit ]
+    mkdir .local
+    touch .local/config
+    git add -f .local/config
+    expect_exit 1 git commit -qm rejected
+    grep -q 'matching .gitignore' "$tmp/output"
+    git rm -q --cached .local/config
     printf 'bad  \n' > note
     git add note
     echo clean > note
@@ -109,6 +171,13 @@ set_runner() {
 }
 set_runner native
 expect_exit 2 ./check
+cp quality "$tmp/original-quality"
+for blank in '' '# still unconfigured'; do
+    echo "$blank" > quality
+    expect_exit 2 ./check
+    grep -q 'regular quality file' "$tmp/output"
+done
+cp "$tmp/original-quality" quality
 sed -e 's/^    fail .Strict compile.*/    test -x .\/hello/' \
     -e 's/^    fail .Strict lint.*/    sh -n .\/hello/' \
     -e 's/^    fail .Tests are.*/    output=$( .\/hello ) \&\& [ "$output" = hello ]/' quality > quality.new
@@ -151,15 +220,19 @@ while [ "$1" != -ec ]; do shift; done
 cd "$(mktemp -d "$HOME/runner.XXXXXXXX")"
 tar -xf -
 [ -x hello ] && [ -f quality ] && [ -f 'test file' ] || exit 48
-for path in .git .env .env.example sub/test.key sub/hidden.pem .artifacts .env-dir sub/.env sub/kubeconfig talosconfig secrets.tfvars local.tfstate; do
+for path in .git .local PREFERENCES.md .env .env.example sub/test.key sub/hidden.pem .artifacts .env-dir sub/.env sub/kubeconfig talosconfig secrets.tfvars local.tfstate; do
     [ ! -e "$path" ] || exit 49
 done
 sh ./quality "$4"
 STUB
 chmod +x "$tmp/bin/docker"
-mkdir -p sub/.env .env-dir .artifacts
+mkdir -p sub/.env .env-dir .artifacts .local
+touch .local/private PREFERENCES.md
 touch sub/.env/secret .env-dir/secret sub/kubeconfig talosconfig secrets.tfvars local.tfstate
-git add -f sub/.env/secret sub/kubeconfig talosconfig secrets.tfvars local.tfstate
+git add -f sub/.env/secret sub/kubeconfig talosconfig secrets.tfvars local.tfstate .local/private PREFERENCES.md
+expect_exit 2 ./check
+grep -q 'Tracked files match' "$tmp/output"
+git rm -q --cached sub/.env/secret sub/kubeconfig talosconfig secrets.tfvars local.tfstate .local/private PREFERENCES.md
 touch .env .env.example sub/test.key sub/hidden.pem .artifacts/sample 'test file'
 git add hello quality .env.example
 set_runner dev:latest
@@ -174,7 +247,7 @@ export DOCKER_FAIL=yes
 expect_exit 33 ./check
 unset DOCKER_FAIL
 set_runner native
-rm -r .artifacts sub 'test file' .env .env-dir talosconfig secrets.tfvars local.tfstate
+rm -r .artifacts .local PREFERENCES.md sub 'test file' .env .env-dir talosconfig secrets.tfvars local.tfstate
 echo 'OK  pinned runner, isolation flags, source selection and no native fallback'
 
 cat > "$tmp/bin/openspec" <<'STUB'
@@ -221,6 +294,27 @@ echo '- PASS | Greeting | ./hello | prints hello' >> "$plan"
 snapshot
 expect_exit 0 ./flow greet ready "$review"
 grep -Fq "Checks passed for $review" "$tmp/output"
+# A clean sibling checkout cannot stand in for the actual checkout under review.
+git clone --no-local -q . "$tmp/fresh"
+(
+    cd "$tmp/fresh"
+    expect_exit 0 ./flow greet ready "$review"
+    expect_exit 0 "$root/start" --link .
+    expect_exit 0 ./flow greet ready "$review"
+)
+(
+    export GIT_DIR="$tmp/fresh/.git" GIT_WORK_TREE="$tmp/fresh"
+    echo '# local edit' >> quality
+    expect_exit 1 ./flow greet ready "$review"
+    grep -q 'clean worktree' "$tmp/output"
+    printf 'fake local settings\n' > .env.local
+    git -C "$tmp/fresh" status --porcelain > "$tmp/other-status"
+    test ! -s "$tmp/other-status"
+)
+git restore -- quality
+rm .env.local
+echo 'OK  reviewed commit works on restore and inherited Git settings cannot hide local edits'
+
 mkdir -p .git/info "$dir/specs/ignored"
 echo 'openspec/changes/greet/specs/ignored/' >> .git/info/exclude
 cp "$spec" "$dir/specs/ignored/spec.md"
@@ -327,11 +421,11 @@ for round in R1 R2; do
     [ "$(git rev-parse HEAD)" = "$review" ] && [ -z "$(git status --porcelain)" ]
 done
 git show "$good:$plan" > "$tmp/clean"
-for round in R2 R3; do
+for round in R2 R3 R1: '2.1 R1'; do
     { echo "- [x] $round Out of order"; cat "$tmp/clean"; } > "$plan"
     snapshot
     expect_exit 1 ./flow greet ready "$review"
-    grep -q 'Invalid repair task' "$tmp/output"
+    grep -Eq 'Invalid repair task|Start repair tasks' "$tmp/output"
 done
 mv "$tmp/clean" "$plan"
 snapshot
@@ -402,7 +496,7 @@ export IMAGE="$archive"
 # Restrict PATH to simulate missing tools even on a fully configured machine.
 (
     mkdir "$tmp/limited"
-    for tool in dirname git sh; do ln -s "$(command -v "$tool")" "$tmp/limited/$tool"; done
+    for tool in dirname git sh grep; do ln -s "$(command -v "$tool")" "$tmp/limited/$tool"; done
     cp quality "$tmp/saved-quality"
     printf '#!/bin/sh\n: > "%s"\nexit 88\n' "$tmp/ran-quality" > quality
     trap 'cp "$tmp/saved-quality" quality' EXIT

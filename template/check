@@ -23,7 +23,8 @@ quality() (
     trap 'rm -rf "$tmp"' EXIT
     trap 'exit 1' HUP INT TERM
     git ls-files -z --cached --others --exclude-standard -- . \
-        ':(exclude).artifacts' ':(exclude,glob)**/.env*' ':(exclude,glob)**/.env*/**' \
+        ':(exclude).artifacts' ':(exclude,glob)**/.local/**' ':(exclude)PREFERENCES.md' \
+        ':(exclude,glob)**/.env*' ':(exclude,glob)**/.env*/**' \
         ':(exclude,glob)**/kubeconfig' ':(exclude,glob)**/talosconfig' ':(exclude,glob)**/*.key' \
         ':(exclude,glob)**/*.tfvars' ':(exclude,glob)**/*.tfvars.json' ':(exclude,glob)**/*.tfstate*' \
         ':(exclude,glob)**/*.pem' > "$tmp/files"
@@ -75,7 +76,14 @@ if [ "$mode" = sbom ]; then
 fi
 
 require git
-[ -f quality ] && [ -r quality ] || fail 'Missing project commands in quality.'
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+[ "$(git rev-parse --show-toplevel)" = "$PWD" ] || fail 'Run from a project with its own Git repository.'
+[ -f quality ] && [ ! -L quality ] && grep -Eq '^[[:space:]]*[^#[:space:]]' quality ||
+    fail 'Expected project commands in a regular quality file.'
+[ -f .gitignore ] && [ ! -L .gitignore ] || fail 'Missing project .gitignore.'
+ignored=$(git ls-files --cached --ignored --exclude-per-directory=.gitignore)
+[ -z "$ignored" ] || fail "Tracked files match project ignore rules. Review before continuing:
+$ignored"
 git diff --check
 git diff --cached --check
 if [ "$mode" != style ] && { [ -d openspec/changes ] || [ -d openspec/specs ]; }; then

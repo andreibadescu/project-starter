@@ -16,6 +16,8 @@ reviewed=$3
 shift 3
 case "${1-}:$#" in :0|security:1|image:2) ;; *) usage ;; esac
 
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+[ "$(git rev-parse --show-toplevel)" = "$PWD" ] || fail 'Run from a project with its own Git repository.'
 clean_head() {
     head=$(git rev-parse --verify HEAD) || fail 'Commit the change before review.'
     dirty=$(git status --porcelain -unormal) || fail 'Cannot read Git status.'
@@ -28,7 +30,7 @@ tracked() {
 }
 
 clean_head
-tracked flow check quality "$tasks" "$dir/proposal.md" "$dir"/specs/*/spec.md
+tracked flow check quality .gitignore "$tasks" "$dir/proposal.md" "$dir"/specs/*/spec.md
 grep -q '[^[:space:]]' "$dir/proposal.md" || fail 'Empty proposal.md'
 
 # Ignore fenced examples. Require one passing observation per scenario and repair.
@@ -55,7 +57,8 @@ FILENAME!=ARGV[1] {
 /^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]*\[/ {
     if (!sub(/^[[:space:]]*-[[:space:]]+\[[xX]\][[:space:]]+/, "") || !NF)
         error("Unfinished or invalid task: " $0)
-    if ($1 ~ /^R[0-9]+$/) {
+    if ($0 ~ /^([0-9.]+[[:space:]]+)?R[0-9]+([:.)]|[[:space:]]|$)/) {
+        if ($1 !~ /^R[0-9]+$/) error("Start repair tasks with R1 or R2 followed by a space.")
         if (++rounds>2 || $1!=("R" rounds) || NF<2) error("Invalid repair task: " $0)
         need[$1]=1
     }

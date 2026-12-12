@@ -1,0 +1,8 @@
+# Only the starter, its defaults and project templates belong in this repository.
+/*
+!/.gitignore
+!/PREFERENCES.md
+!/README.md
+!/check
+!/start
+!/template/
