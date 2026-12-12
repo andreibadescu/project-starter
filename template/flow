@@ -5,7 +5,7 @@ cd -P "$(dirname "$0")"
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 usage() {
     echo 'Usage: ./flow  (show discovery questions or active changes)' >&2
-    echo 'Usage: ./flow CHANGE [status | fix "confirmed blockers" | ready "review evidence" [security | image IMAGE.tar]]' >&2
+    echo 'Usage: ./flow CHANGE [status | fix "confirmed blockers" | ready REVIEWED_SHA [security | image IMAGE.tar]]' >&2
     exit 2
 }
 
@@ -49,7 +49,7 @@ fi
 dir=openspec/changes/$name
 tasks=$dir/tasks.md
 log=$dir/review.md
-for path in openspec openspec/changes "$dir" "$tasks" "$log"; do
+for path in openspec openspec/changes "$dir" "$tasks" "$log" "$dir/proposal.md" "$dir/specs"; do
     [ ! -L "$path" ] || fail "Refusing symbolic link at $path"
 done
 [ -f "$tasks" ] || fail "No active plan at $tasks"
@@ -99,7 +99,12 @@ if [ -n "$next" ]; then
     fail 'Finish the open work before final review.'
 fi
 if [ "$action" = status ]; then
-    echo 'Review the complete change and recheck all prior findings.'
+    echo 'Review scenarios and fixes against the full diff. Record evidence in tasks.md.'
+    if dirty=$(git status --porcelain -unormal) && [ -z "$dirty" ] && head=$(git rev-parse --verify HEAD 2>/dev/null); then
+        printf 'Review candidate %s\n' "$head"
+    else
+        echo 'Commit the intended changes before final review.'
+    fi
     if [ "$rounds" -eq 2 ]; then echo 'Final verification only. Check for recurring causes and escalate unresolved blockers.'; fi
     exit 0
 fi
@@ -114,20 +119,44 @@ if [ "$action" = fix ]; then
     exit 0
 fi
 
-# Readiness is a current observation. Never reuse an earlier green result.
-for round in 1 2; do
-    [ "$round" -le "$rounds" ] || break
-    printf '%s\n' "$note" | grep -Eq "(^|[^[:alnum:]])R$round([^[:alnum:]]|$)" ||
-        fail "Include the recheck evidence for R$round in your review note."
-done
-has_text() { [ -f "$1" ] && grep -q '[^[:space:]]' "$1"; }
-has_text "$dir/proposal.md" || fail 'Missing or empty proposal.md'
-found=no
+# The reviewer names a specific local commit. Verification never grants owner approval.
+clean_head() {
+    head=$(git rev-parse --verify HEAD) || fail 'Commit the change before review.'
+    dirty=$(git status --porcelain --untracked-files=normal) || fail 'Cannot read Git status.'
+    [ -z "$dirty" ] || fail 'Review requires a clean worktree. Preserve unrelated edits.'
+    [ "$head" = "$note" ] || fail "Review is stale. Review the current commit $head."
+}
+clean_head
+[ -f "$dir/proposal.md" ] && grep -q '[^[:space:]]' "$dir/proposal.md" || fail 'Missing proposal.md'
 for spec in "$dir"/specs/*/spec.md; do
-    if has_text "$spec"; then found=yes; fi
+    [ ! -L "${spec%/*}" ] && [ -f "$spec" ] && [ ! -L "$spec" ] || fail 'Missing or linked spec.md'
 done
-[ "$found" = yes ] || fail 'Expected a behavior change in specs/<capability>/spec.md'
+tracked() { git --literal-pathspecs ls-files --error-unmatch -- "$@" >/dev/null || fail 'Commit the plan and evidence before review.'; }
+tracked "$tasks" "$dir/proposal.md" "$dir"/specs/*/spec.md
+if [ "$rounds" -gt 0 ]; then tracked "$log"; fi
+# Expect one "- Label => check => observed result" row per scenario and fix round.
+awk -v rounds="$rounds" '
+    BEGIN { for (i=1; i<=rounds; i++) need["R" i]=1 }
+    FNR==1 { fence=0 }
+    /^[[:space:]]*(```|~~~)/ { fence=!fence; next }
+    fence { next }
+    FILENAME==ARGV[1] {
+        if (/^- / && split(substr($0,3), col, " => ")==3 &&
+            col[2] ~ /[^[:space:]]/ && col[3] ~ /[^[:space:]]/) seen[col[1]]=1
+        next
+    }
+    /^#### Scenario: / {
+        key=$0; sub(/^#### Scenario: /, "", key)
+        if (key in need || key ~ /^R[12]$/ || key !~ /[^[:space:]]/) { print "Use distinct scenario titles:", key; bad=1 }
+        need[key]=1
+        count[FILENAME]++
+    }
+    END {
+        for (i=2; i<ARGC; i++) if (!count[ARGV[i]]) { print "No scenarios in", ARGV[i]; bad=1 }
+        for (key in need) if (!seen[key]) { print "Missing evidence for", key; bad=1 }
+        if (bad) exit 1
+    }
+' "$tasks" "$dir"/specs/*/spec.md >&2 || fail 'Check the specs and evidence in tasks.md.'
 ./check "$@"
-[ "$(progress)" = "$summary" ] || fail 'Task progress changed during verification. Review again.'
-printf 'Review evidence supplied by caller — %s\n' "$note"
-echo 'Ready to archive. No files archived, committed or deployed.'
+clean_head
+printf 'Checks passed for %s (%s). No approval, archive or deployment performed.\n' "$head" "${1-local}"

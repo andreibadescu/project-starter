@@ -34,7 +34,7 @@ cd -P "$(dirname "$0")/template"
 command -v git >/dev/null 2>&1 || { echo 'Git is required.' >&2; exit 1; }
 mkdir "$target"
 mkdir -p "$target/openspec" "$target/.agents/skills"
-cp AGENTS.md .gitignore .editorconfig check flow "$target/"
+cp AGENTS.md .gitignore .editorconfig check quality flow "$target/"
 chmod +x "$target/check" "$target/flow"
 cp openspec/config.yaml "$target/openspec/"
 for skill in adversarial-review resume-work; do
@@ -58,7 +58,7 @@ steps. Record conventions that the tools cannot enforce. See [AGENTS.md](AGENTS.
 
 ## Verify
 
-Configure formatting and lint, strict build and tests in ./check.
+Set the runner in ./check and the build, lint and test commands in quality.
 
 | When | Command |
 | --- | --- |
@@ -68,6 +68,7 @@ Configure formatting and lint, strict build and tests in ./check.
 | Each final container archive | \`./check image /path/to/image.tar\` |
 | Reassess a saved inventory | \`./check sbom /path/to/inventory.cdx.json\` |
 
+Use a pinned offline development image or document a native exception.
 Security modes require Trivy. Keep the inventory from .artifacts/ with the release.
 
 $proof

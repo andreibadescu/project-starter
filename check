@@ -32,8 +32,9 @@ for kind in game web cli infra general; do
     [ -z "$(git -C "$dest" remote)" ]
     [ -x "$dest/check" ]
     [ ! -e "$dest/start" ]
+    [ "$(git -C "$dest" ls-files --others | wc -l)" -eq 10 ]
     [ ! -e "$dest/.git/hooks/pre-commit" ]
-    for file in AGENTS.md .gitignore .editorconfig check flow openspec/config.yaml .agents/skills/resume-work/SKILL.md .agents/skills/adversarial-review/SKILL.md; do
+    for file in AGENTS.md .gitignore .editorconfig check quality flow openspec/config.yaml .agents/skills/resume-work/SKILL.md .agents/skills/adversarial-review/SKILL.md; do
         cmp "$root/template/$file" "$dest/$file"
     done
     grep -Fq "# $dest" "$dest/README.md"
@@ -101,11 +102,17 @@ echo 'OK  opt-in hook checks staged content only and preserves existing hooks'
 cd 'sample cli'
 git check-ignore -q .env.local
 if git check-ignore -q .env.example; then fail 'Example env file ignored'; fi
+set_runner() {
+    sed "s|^runner=.*|runner=$1|" check > check.new
+    chmod +x check.new
+    mv check.new check
+}
+set_runner native
+expect_exit 2 ./check
 sed -e 's/^    fail .Strict compile.*/    test -x .\/hello/' \
     -e 's/^    fail .Strict lint.*/    sh -n .\/hello/' \
-    -e 's/^    fail .Tests are.*/    output=$( .\/hello ) \&\& [ "$output" = hello ]/' check > check.new
-mv check.new check
-chmod +x check
+    -e 's/^    fail .Tests are.*/    output=$( .\/hello ) \&\& [ "$output" = hello ]/' quality > quality.new
+mv quality.new quality
 printf '#!/bin/sh\necho hello\n' > hello
 expect_exit 0 ./check style
 expect_exit 1 ./check
@@ -125,6 +132,40 @@ echo 'OK  project checks catch incorrect output and failing exit status'
 # Drive a planned change with no network or developer-specific OpenSpec installation.
 mkdir -p "$tmp/bin"
 export PATH="$tmp/bin:$PATH"
+# Verify the container handoff using a local stand-in and the disposable fixture only.
+cat > "$tmp/bin/docker" <<'STUB'
+#!/bin/sh
+set -eu
+[ "${DOCKER_FAIL:-}" != yes ] || exit 33
+for flag in '--pull=never' '--network none' '--read-only' '--user 65534:65534' '--cap-drop ALL' '--security-opt no-new-privileges' '--tmpfs /tmp:rw,exec,nosuid,nodev,size=1g,mode=1777' '--entrypoint /bin/sh'; do
+    case " $* " in *" $flag "*) ;; *) echo "Missing $flag"; exit 46 ;; esac
+done
+case " $* " in *' --mount '*|*' -v '*|*' --privileged '*) exit 47 ;; esac
+while [ "$1" != -ec ]; do shift; done
+[ "$3" = sh ] && [ "$4" = fast ]
+cd "$(mktemp -d "$HOME/runner.XXXXXXXX")"
+tar -xf -
+[ -x hello ] && [ -f quality ] && [ -f 'test file' ] || exit 48
+for path in .git .env .env.example sub/test.key sub/hidden.pem .artifacts; do
+    [ ! -e "$path" ] || exit 49
+done
+sh ./quality "$4"
+STUB
+chmod +x "$tmp/bin/docker"
+mkdir sub .artifacts
+touch .env .env.example sub/test.key sub/hidden.pem .artifacts/sample 'test file'
+git add hello quality .env.example
+set_runner dev:latest
+expect_exit 2 ./check
+set_runner "local/dev@sha256:$(printf '%064d' 0)"
+expect_exit 0 ./check
+export DOCKER_FAIL=yes
+expect_exit 33 ./check
+unset DOCKER_FAIL
+set_runner native
+rm -r .artifacts sub 'test file' .env
+echo 'OK  pinned runner, isolation flags, source selection and no native fallback'
+
 cat > "$tmp/bin/openspec" <<'STUB'
 #!/bin/sh
 [ "$*" = "validate --all --strict" ] && [ "$OPENSPEC_TELEMETRY" = 0 ] || exit 70
@@ -153,44 +194,98 @@ expect_exit 1 ./flow greet ready 'Premature'
 [ ! -e "$log" ]
 echo 'OK  inactive, ambiguous and unfinished plans cannot pass'
 
+snapshot() {
+    git add -A
+    git commit -qm fixture
+    review=$(git rev-parse HEAD)
+}
 printf '%s\n' '- [x] 1.1 Print greeting' '- [x] 1.2 Verify output' > "$plan"
-review='Tested the first greeting and a repeat invocation'
 expect_exit 2 ./flow greet ready ' '
+snapshot
 expect_exit 1 ./flow greet ready "$review"
+grep -q 'Missing proposal' "$tmp/output"
 echo 'Print a greeting.' > "$dir/proposal.md"
+snapshot
 expect_exit 1 ./flow greet ready "$review"
-echo '  ' > "$dir/specs/cli/spec.md"
+grep -q 'spec.md' "$tmp/output"
+spec=$dir/specs/cli/spec.md
+echo '  ' > "$spec"
+snapshot
 expect_exit 1 ./flow greet ready "$review"
-echo 'The CLI prints hello.' > "$dir/specs/cli/spec.md"
+grep -q 'No scenarios' "$tmp/output"
+printf '%s\n' '## ADDED Requirements' '### Requirement: Greeting' 'The CLI MUST print hello.' \
+    '#### Scenario: Greeting' '- **WHEN** called' '- **THEN** it prints hello' > "$spec"
+printf '%s\n' '## Evidence' '```' '- Greeting => example => hello' '```' >> "$plan"
+snapshot
+expect_exit 1 ./flow greet ready "$review"
+grep -q 'Missing evidence for Greeting' "$tmp/output"
+echo '- Greeting => ./hello => prints hello' >> "$plan"
+snapshot
 expect_exit 0 ./flow greet ready "$review"
-grep -Fq 'Ready to archive' "$tmp/output"
+grep -Fq "Checks passed for $review" "$tmp/output"
 [ ! -e "$log" ]
+mkdir -p .git/info "$dir/specs/ignored"
+echo 'openspec/changes/greet/specs/ignored/' >> .git/info/exclude
+cp "$spec" "$dir/specs/ignored/spec.md"
+expect_exit 1 ./flow greet ready "$review"
+grep -q 'Commit the plan' "$tmp/output"
+rm -r "$dir/specs/ignored"
+echo '#### Scenario: Greeting' >> "$spec"
+old=$review
+snapshot
+expect_exit 1 ./flow greet ready "$old"
+grep -q 'stale' "$tmp/output"
+expect_exit 1 ./flow greet ready "$review"
+grep -q 'distinct scenario' "$tmp/output"
+git show "$old:$spec" > "$spec"
+snapshot
+touch scratch
+expect_exit 1 ./flow greet ready "$review"
+grep -q 'clean worktree' "$tmp/output"
+rm scratch
 export SPEC_RESULT=9
 expect_exit 9 ./flow greet ready "$review"
 unset SPEC_RESULT
 printf '#!/bin/sh\necho wrong\n' > hello
+snapshot
 expect_exit 1 ./flow greet ready "$review"
+printf '#!/bin/sh\ntouch changed\necho hello\n' > hello
+snapshot
+expect_exit 1 ./flow greet ready "$review"
+grep -q 'clean worktree' "$tmp/output"
+rm changed
 printf '#!/bin/sh\necho hello\n' > hello
-echo 'OK  fresh project and OpenSpec command failures override previous success'
+snapshot
+echo 'OK  tracked scenario evidence, dirty or stale reviews and post-check changes'
 
 expect_exit 0 ./flow greet fix 'Unexpected output for empty input'
 expect_exit 1 ./flow greet fix 'Unexpected output for empty input'
-expect_exit 1 ./flow greet ready 'R10 passed'
+echo '- R10 => ./hello => hello' >> "$plan"
+snapshot
+expect_exit 1 ./flow greet ready "$review"
+grep -q 'Missing evidence for R1' "$tmp/output"
 expect_exit 0 ./flow greet status
 grep -q '1/2 fix rounds used' "$tmp/output"
 expect_exit 0 ./flow greet fix 'Extra newline on repeat'
 expect_exit 1 ./flow greet fix 'Third attempt'
-expect_exit 1 ./flow greet ready 'R1 empty input verified'
+echo '- R1 => ./hello => empty input handled' >> "$plan"
+snapshot
+expect_exit 1 ./flow greet ready "$review"
+grep -q 'Missing evidence for R2' "$tmp/output"
 [ "$(wc -l < "$log")" -eq 2 ]
-expect_exit 0 ./flow greet ready 'R1 empty input verified, R2 repeat output matches'
+echo '- R2 => ./hello twice => single newline each time' >> "$plan"
+snapshot
+expect_exit 0 ./flow greet ready "$review"
 [ -f "$plan" ] && [ ! -e openspec/changes/archive ]
-if git rev-parse --verify HEAD >/dev/null 2>&1; then fail 'Unexpected commit'; fi
+[ "$review" = "$(git rev-parse HEAD)" ]
 echo 'OK  two repair rounds, evidence per round and no automatic commit or archive'
 echo 'unrecognized state' >> "$log"
-expect_exit 1 ./flow greet ready 'R1 and R2 checked'
+expect_exit 1 ./flow greet ready "$review"
 mv "$log" "$tmp/damaged-log"
 ln -s "$tmp/damaged-log" "$log"
 expect_exit 1 ./flow greet fix 'Do not follow links'
+rm "$log"
+git restore -- "$log"
 echo 'OK  corrupt or linked history is refused'
 
 # A local stand-in verifies invocation and error propagation without a scan database.
@@ -277,10 +372,13 @@ unset FAIL_SCAN
 echo 'OK  scan selection, blocker propagation, immutable input and inventory rescan'
 
 # Exercise the integrated planned-change path with an independent clean checklist.
+git worktree add -q -b change/ship "$tmp/ship" main
+cd "$tmp/ship"
 mkdir -p openspec/changes/ship/specs/cli
 cp "$dir/proposal.md" openspec/changes/ship/
 cp "$plan" openspec/changes/ship/
 cp "$dir/specs/cli/spec.md" openspec/changes/ship/specs/cli/
+snapshot
 export FAIL_SCAN=fs/secret
 expect_exit 23 ./flow ship ready "$review" security
 export FAIL_SCAN=image/vuln

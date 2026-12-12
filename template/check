@@ -6,17 +6,31 @@ usage() {
 }
 fail() { printf '%s\n' "$*" >&2; exit 2; }
 
-# Replace each body with a real, non-interactive command for this project.
-# Pin strict settings in the tool configs. A required tool failure must propagate.
-strict_build() {
-    fail 'Strict compile, type or schema checks are unconfigured. Edit strict_build in ./check.'
-}
-strict_lint() {
-    fail 'Strict lint and formatting are unconfigured. Use check-only commands in strict_lint.'
-}
-project_tests() {
-    fail 'Tests are unconfigured. Edit project_tests in ./check.'
-}
+# Set once at bootstrap. Use a preloaded image@sha256:... or an explicit native exception.
+runner=unconfigured
+
+quality() (
+    case "$runner" in
+        native) exec sh ./quality "$1" ;;
+        unconfigured) fail 'Runner unconfigured. Set runner in ./check and the commands in quality.' ;;
+    esac
+    printf '%s\n' "$runner" | grep -Eq '^[a-zA-Z0-9][a-zA-Z0-9._:/-]*@sha256:[a-f0-9]{64}$' ||
+        fail 'Pin the development image by SHA-256 digest.'
+    # Stream a disposable copy. No host paths, inherited credentials or Docker socket.
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    trap 'exit 1' HUP INT TERM
+    git ls-files -z --cached --others --exclude-standard -- . \
+        ':(exclude).artifacts' ':(exclude,glob)**/.env*' ':(exclude,glob)**/*.key' \
+        ':(exclude,glob)**/*.pem' > "$tmp/files"
+    COPYFILE_DISABLE=1 tar -cf "$tmp/src" --no-recursion --null -T "$tmp/files" ||
+        fail 'Could not copy sources. Check missing tracked files and stage intended deletions.'
+    docker run --rm -i --pull=never --network none --read-only --user 65534:65534 \
+        --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --cpus 2 --memory 2g \
+        --tmpfs /tmp:rw,exec,nosuid,nodev,size=1g,mode=1777 -e HOME=/tmp \
+        --entrypoint /bin/sh "$runner" -ec \
+        'mkdir /tmp/src; cd /tmp/src; tar -xf -; exec sh ./quality "$1"' sh "$1" < "$tmp/src"
+)
 
 mode=${1-fast}
 case "$mode:$#" in
@@ -48,7 +62,7 @@ fi
 
 git diff --check
 git diff --cached --check
-(strict_lint)
+quality "$mode"
 [ "$mode" != style ] || exit 0
 
 if [ -d openspec/changes ] || [ -d openspec/specs ]; then
@@ -58,8 +72,6 @@ if [ -d openspec/changes ] || [ -d openspec/specs ]; then
         echo 'OpenSpec CLI unavailable. Review the Markdown manually and report this gap.' >&2
     fi
 fi
-(strict_build)
-(project_tests)
 [ "$mode" != fast ] || exit 0
 
 # Check secrets at every severity. Apply the severity threshold only to the other findings.
