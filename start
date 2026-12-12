@@ -86,5 +86,5 @@ if [ "${3-}" = --hook ]; then
         echo 'Enabled Git whitespace and conflict checks for staged changes in this clone.'
     fi
 fi
-printf 'Created a %s project in %s\n' "$1" "$target"
+printf 'Created project of type %s in %s\n' "$1" "$target"
 printf '%s\n' 'Open the new folder. Run ./flow for prompts or give your agent the idea directly.'
