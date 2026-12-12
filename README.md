@@ -6,10 +6,9 @@ a POSIX shell. Choose a new directory under an existing parent.
 ```sh
 ./start cli ../bundle-size
 cd ../bundle-size
-./flow
 ```
 
-Open the new directory in your coding assistant. For example, try this request.
+Open that folder in your coding assistant. The README contains the discovery questions.
 
 > Read AGENTS.md. Build a CLI that totals file sizes before upload. Accept paths
 > with spaces. If any file is missing, exit unsuccessfully without a partial total.
@@ -32,8 +31,8 @@ commands. Document the setup and one reproducible demo in the project README.
   architecture for release builds. Use Compose only when services need each other.
   Test infrastructure against fixtures or a preview. Keep live apply separate.
 
-RTK for routine terminal output and Tokrim for web research are optional local tools.
-Keep verification output unfiltered.
+Record what a clean checkout needs, including supported platforms and tool versions.
+Keep your VM settings, Git identity and optional tools like RTK and Tokrim local. Keep verification output unfiltered.
 
 For containers, preload a trusted image with sh, tar, toolchain and locked dependencies.
 Set `runner` to its full `name@sha256:digest`. Checks use an offline, disposable copy
@@ -56,12 +55,14 @@ a scenario titled `Missing file` might have this result in `tasks.md`.
 - PASS | Missing file | ran bundle-size with a missing path | exit 1, empty stdout
 ```
 
-Run `./flow NAME` for progress. After review, `./flow NAME fix "findings"` adds a
-repair task. Mark it done after retesting and add its R1 or R2 row under Evidence.
-Commit and re-review. Stop after two repairs. For a passing review, run
-`./flow NAME ready REVIEWED_SHA` with the full commit ID. It runs the checks itself.
-The reviewer judges the observations. The script checks structure, explicit PASS
-status and the clean revision. It never approves, pushes or deploys.
+Use `openspec list` if installed, or open the active change's `tasks.md` directly.
+For a confirmed review finding, add a task such as `- [ ] R1 Handle unreadable files`.
+Retest, mark it complete, add an evidence row titled R1, commit and re-review.
+Escalate repeated failures or blockers left after R2.
+
+After a passing review, run `./flow NAME ready REVIEWED_SHA` with the full commit ID.
+It verifies the clean revision, completed tasks and passing evidence, then runs
+`./check`. The reviewer judges the observations. No automatic push or deployment.
 
 Append `security` for dependencies, builds, infrastructure or non-image releases.
 Use `image PATH.tar` for each final container archive. Trivy blocks detected secrets

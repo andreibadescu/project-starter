@@ -16,6 +16,8 @@ quality() (
     esac
     printf '%s\n' "$runner" | grep -Eq '^[a-zA-Z0-9][a-zA-Z0-9._:/-]*@sha256:[a-f0-9]{64}$' ||
         fail 'Pin the development image by SHA-256 digest.'
+    require docker tar
+    docker image inspect "$runner" >/dev/null || fail 'Check the Docker daemon and preload the pinned development image.'
     # Stream a disposable copy. No host paths, inherited credentials or Docker socket.
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
@@ -44,8 +46,18 @@ case "$mode:$#" in
 esac
 cd -P "$(dirname "$0")"
 
+# Check only tools used by the requested mode, before starting project work.
+require() {
+    for tool do command -v "$tool" >/dev/null 2>&1 || fail "Missing $tool. Install it before running this check."; done
+}
+case "$mode" in security|image|sbom) require trivy ;; esac
+if [ "$mode" = image ]; then
+    require jq
+    command -v sha256sum >/dev/null 2>&1 || require shasum
+    [ ! -L .artifacts ] || fail 'Refusing a linked output directory.'
+fi
+
 scan() {
-    command -v trivy >/dev/null 2>&1 || fail 'Trivy is required for this scan. Install a verified release.'
     target=$1
     shift
     trivy "$target" --disable-telemetry --offline-scan --skip-version-check "$@"
@@ -62,26 +74,25 @@ if [ "$mode" = sbom ]; then
     exit 0
 fi
 
+require git
+[ -f quality ] && [ -r quality ] || fail 'Missing project commands in quality.'
 git diff --check
 git diff --cached --check
-quality "$mode"
-[ "$mode" != style ] || exit 0
-
-if [ -d openspec/changes ] || [ -d openspec/specs ]; then
+if [ "$mode" != style ] && { [ -d openspec/changes ] || [ -d openspec/specs ]; }; then
     if command -v openspec >/dev/null 2>&1; then
         OPENSPEC_TELEMETRY=0 openspec validate --all --strict
     else
         echo 'OpenSpec CLI unavailable. Review the Markdown manually and report this gap.' >&2
     fi
 fi
-[ "$mode" != fast ] || exit 0
+quality "$mode"
+case "$mode" in style|fast) exit 0 ;; esac
 
 # Check secrets at every severity. Apply the severity threshold only to the other findings.
 scan fs --scanners secret --exit-code 1 --skip-dirs .artifacts .
 gate fs --scanners vuln,misconfig --skip-dirs .artifacts .
 [ "$mode" = image ] || exit 0
 
-command -v jq >/dev/null 2>&1 || fail 'Image inventory validation requires jq.'
 # Bind the inventory to the exact archive used for the scans, never a moving tag.
 digest() {
     if command -v sha256sum >/dev/null 2>&1; then

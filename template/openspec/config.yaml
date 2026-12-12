@@ -8,4 +8,5 @@ rules:
     - Explain consequential choices and recovery if state can be lost.
   tasks:
     - 'Order small tasks by dependency. Start with "- [ ]" and use "- [x]" after verification.'
+    - 'For confirmed review blockers add a task like "- [ ] R1 Handle unreadable files". Name the second batch R2.'
     - 'Under ## Evidence write one row per scenario or repair, e.g. "- PASS | Missing file | tried unknown path | exit 1, empty stdout". Use FAIL or BLOCKED until resolved.'

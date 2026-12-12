@@ -10,7 +10,7 @@ case "$#:${3-}" in 2:|3:--hook) ;; *) usage ;; esac
 case "$1" in
     game)
         question='Which devices and controls must the first playable loop support?'
-        proof='Check play, pause, restart and frame time. For Unity, use the native Editor and MCP, run EditMode and PlayMode tests, and commit Assets with metadata, Packages and ProjectSettings.' ;;
+        proof='Check play, pause, restart and frame time. For Unity, use the native Editor, run EditMode and PlayMode tests, and commit Assets with metadata, Packages and ProjectSettings.' ;;
     web)
         question='Who can access the app, and which data must stay private?'
         proof='Try the main journey on narrow and wide screens, by keyboard and after a failed request.' ;;
@@ -19,7 +19,7 @@ case "$1" in
         proof='Use a temporary fixture. Check output, exit status, invalid input and a repeat invocation.' ;;
     infra)
         question='Which environment is in scope, and what must survive a rollback?'
-        proof='Preview locally. Demonstrate a repeat run and recovery. Keep live apply outside ./check. Separate GitHub backups from Flux deployment changes.' ;;
+        proof='Preview locally. Demonstrate a repeat run and recovery. Keep live apply outside ./check. Keep backup pushes separate from deployment triggers.' ;;
     general)
         question='Where must this run, and what constraints would change the design?'
         proof='Demonstrate a useful result from a clean checkout and check one realistic failure.' ;;
@@ -90,4 +90,4 @@ if [ "${3-}" = --hook ]; then
     fi
 fi
 printf 'Created project of type %s in %s\n' "$1" "$target"
-printf '%s\n' 'Open the new folder. Run ./flow for prompts or give your agent the idea directly.'
+printf '%s\n' 'Open the new folder and give your agent the idea. Discovery questions are in README.md.'

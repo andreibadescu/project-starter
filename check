@@ -37,9 +37,9 @@ for kind in game web cli infra general; do
         cmp "$root/template/$file" "$dest/$file"
     done
     grep -Fq "# $dest" "$dest/README.md"
-    expect_exit 0 "$dest/flow"
-    [ "$(grep -c '^- ' "$tmp/output")" -eq 3 ]
-    cp "$tmp/output" "$tmp/$kind.questions"
+    sed -n '/^## Discovery$/,/^## Develop$/p' "$dest/README.md" | grep '^- ' > "$tmp/$kind.questions"
+    [ "$(wc -l < "$tmp/$kind.questions")" -eq 3 ]
+    expect_exit 2 "$dest/flow"
     expect_exit 2 "$dest/check"
     grep -q 'unconfigured' "$tmp/output"
     echo "OK  $kind"
@@ -62,22 +62,7 @@ test "$(git -C isolated rev-parse --show-toplevel)" = "$(cd isolated && pwd -P)"
 echo 'OK  project exclusions and repository isolation'
 
 [ "$(for f in "$tmp"/*.questions; do tail -n 1 "$f"; done | sort -u | wc -l)" -eq 5 ]
-(
-    cd 'sample web'
-    printf '# Site\n\n## First release\n\nSave a draft locally.\n' > README.md
-    mkdir -p openspec/changes/archive/old
-    expect_exit 0 ./flow
-    grep -q 'No active change' "$tmp/output"
-    mkdir openspec/changes/save-draft openspec/changes/export
-    echo '- [ ] 1.1 Save' > openspec/changes/save-draft/tasks.md
-    before=$(git status --porcelain -uall)
-    expect_exit 0 ./flow
-    grep -Fq './flow save-draft' "$tmp/output"
-    grep -Fq 'Finish planning export' "$tmp/output"
-    [ "$(wc -l < "$tmp/output")" -eq 2 ]
-    [ "$(git status --porcelain -uall)" = "$before" ]
-)
-echo 'OK  profile questions, project brief and active work route without writes'
+echo 'OK  profile-specific discovery in the README'
 
 expect_exit 2 "$root/start" unknown unused
 [ ! -e unused ]
@@ -151,6 +136,11 @@ export PATH="$tmp/bin:$PATH"
 cat > "$tmp/bin/docker" <<'STUB'
 #!/bin/sh
 set -eu
+if [ "$1 $2" = 'image inspect' ]; then
+    [ "$3" = "local/dev@sha256:$(printf '%064d' 0)" ] || exit 32
+    [ "${NO_IMAGE:-}" != yes ] || exit 1
+    exit 0
+fi
 [ "${DOCKER_FAIL:-}" != yes ] || exit 33
 for flag in '--pull=never' '--network none' '--read-only' '--user 65534:65534' '--cap-drop ALL' '--security-opt no-new-privileges' '--tmpfs /tmp:rw,exec,nosuid,nodev,size=1g,mode=1777' '--entrypoint /bin/sh'; do
     case " $* " in *" $flag "*) ;; *) echo "Missing $flag"; exit 46 ;; esac
@@ -175,6 +165,10 @@ git add hello quality .env.example
 set_runner dev:latest
 expect_exit 2 ./check
 set_runner "local/dev@sha256:$(printf '%064d' 0)"
+export NO_IMAGE=yes
+expect_exit 2 ./check
+grep -q 'preload' "$tmp/output"
+unset NO_IMAGE
 expect_exit 0 ./check
 export DOCKER_FAIL=yes
 expect_exit 33 ./check
@@ -191,25 +185,12 @@ STUB
 chmod +x "$tmp/bin/openspec"
 dir=openspec/changes/greet
 plan=$dir/tasks.md
-log=$dir/review.md
 mkdir -p "$dir/specs/cli"
-expect_exit 2 ./flow ../greet
-expect_exit 2 ./flow archive fix bad
-expect_exit 1 ./flow missing
-expect_exit 1 ./flow greet
-echo '## Tasks' > "$plan"
-expect_exit 1 ./flow greet ready 'checked'
-printf '%s\n' '- [x] good' '1. [ ] unfinished' > "$plan"
-expect_exit 1 ./flow greet ready 'checked'
-printf '%s\n' '~~~' '- [x] sample task' '~~~' '- [X] 1.1 Print greeting' '  - [ ] 1.2 Verify output' \
-    '## Resume' '- [Acceptance scenario](specs/cli/spec.md)' > "$plan"
-expect_exit 0 ./flow greet
-grep -Fq '1/2 tasks complete' "$tmp/output"
-grep -Fq '1.2 Verify output' "$tmp/output"
-expect_exit 1 ./flow greet fix 'Premature'
-expect_exit 1 ./flow greet ready 'Premature'
-[ ! -e "$log" ]
-echo 'OK  inactive, ambiguous and unfinished plans cannot pass'
+expect_exit 2 ./flow ../greet ready invalid
+expect_exit 2 ./flow archive ready invalid
+expect_exit 2 ./flow greet status
+expect_exit 2 ./flow greet fix 'Premature'
+[ ! -e "$plan" ]
 
 snapshot() {
     git add -A
@@ -217,7 +198,7 @@ snapshot() {
     review=$(git rev-parse HEAD)
 }
 printf '%s\n' '- [x] 1.1 Print greeting' '- [x] 1.2 Verify output' > "$plan"
-expect_exit 2 ./flow greet ready ' '
+expect_exit 2 ./flow greet ready ''
 snapshot
 expect_exit 1 ./flow greet ready "$review"
 grep -q 'proposal.md' "$tmp/output"
@@ -240,7 +221,6 @@ echo '- PASS | Greeting | ./hello | prints hello' >> "$plan"
 snapshot
 expect_exit 0 ./flow greet ready "$review"
 grep -Fq "Checks passed for $review" "$tmp/output"
-[ ! -e "$log" ]
 mkdir -p .git/info "$dir/specs/ignored"
 echo 'openspec/changes/greet/specs/ignored/' >> .git/info/exclude
 cp "$spec" "$dir/specs/ignored/spec.md"
@@ -277,6 +257,18 @@ echo 'OK  tracked scenario evidence, dirty or stale reviews and post-check chang
 
 # Evidence must be unique, passing, and in the right section.
 good=$review
+for task in '1. [ ] unfinished' '  - [ ] still open' '- [ ]' '- [x]'; do
+    { printf '%s\n' "$task"; git show "$good:$plan"; } > "$plan"
+    snapshot
+    expect_exit 1 ./flow greet ready "$review"
+    grep -q 'Unfinished or invalid task' "$tmp/output"
+done
+printf '%s\n' '~~~' '- [x] example' '~~~' > "$plan"
+git show "$good:$plan" | sed -n '/^## Evidence/,$p' >> "$plan"
+snapshot
+expect_exit 1 ./flow greet ready "$review"
+grep -q 'task list' "$tmp/output"
+echo 'OK  empty, ambiguous and unfinished checklists rejected'
 for row in '- FAIL | Greeting | ./hello | wrong word' '- BLOCKED | Greeting | ./hello | missing' \
            '- PASS | Greeting | ./hello | duplicate' '- Greeting => ./hello => FAIL'; do
     git show "$good:$plan" > "$plan"
@@ -322,48 +314,36 @@ snapshot
 expect_exit 0 ./flow greet ready "$review"
 echo 'OK  failed, duplicate and misplaced evidence, committed conflicts and unreviewed scripts rejected'
 
-expect_exit 0 ./flow greet fix 'Unexpected output for empty input'
-expect_exit 1 ./flow greet fix 'Reworded finding'
-expect_exit 0 ./flow greet status
-grep -q '1/2 fix rounds used' "$tmp/output"
-grep -q 'First open task .*R1' "$tmp/output"
+# The agent edits the OpenSpec checklist. Verification must never edit it.
+for round in R1 R2; do
+    awk -v id="$round" '/^## Evidence$/ { print "- [x] " id " Repair the reported defect" } { print }' "$plan" > "$tmp/task"
+    mv "$tmp/task" "$plan"
+    snapshot
+    expect_exit 1 ./flow greet ready "$review"
+    grep -q "Missing PASS evidence for $round" "$tmp/output"
+    echo "- PASS | $round | ./hello | greeting verified" >> "$plan"
+    snapshot
+    expect_exit 0 ./flow greet ready "$review"
+    [ "$(git rev-parse HEAD)" = "$review" ] && [ -z "$(git status --porcelain)" ]
+done
+git show "$good:$plan" > "$tmp/clean"
+for round in R2 R3; do
+    { echo "- [x] $round Out of order"; cat "$tmp/clean"; } > "$plan"
+    snapshot
+    expect_exit 1 ./flow greet ready "$review"
+    grep -q 'Invalid repair task' "$tmp/output"
+done
+mv "$tmp/clean" "$plan"
 snapshot
-expect_exit 1 ./flow greet fix 'Premature second round'
-sed 's/^[-] \[ \] R1/- [x] R1/' "$plan" > "$tmp/edited"
-mv "$tmp/edited" "$plan"
-snapshot
-expect_exit 1 ./flow greet fix 'No repair evidence'
-expect_exit 1 ./flow greet ready "$review"
-grep -q 'Missing PASS evidence for R1' "$tmp/output"
-add_proof() {
-    awk -v row="- PASS | $1 | ./hello | $2" '{ print } /^## Evidence$/ { print row }' "$plan" > "$tmp/edited"
-    mv "$tmp/edited" "$plan"
-}
-add_proof R1 'empty input handled'
-expect_exit 1 ./flow greet fix 'Uncommitted repair'
-snapshot
-expect_exit 1 ./flow greet fix 'Unexpected output for empty input'
-grep -q 'Same finding as R1' "$tmp/output"
-expect_exit 0 ./flow greet fix 'Extra newline on repeat'
-sed 's/^[-] \[ \] R2/- [x] R2/' "$plan" > "$tmp/edited"
-mv "$tmp/edited" "$plan"
-snapshot
-expect_exit 1 ./flow greet ready "$review"
-grep -q 'Missing PASS evidence for R2' "$tmp/output"
-add_proof R2 'single newline each time'
-snapshot
-expect_exit 1 ./flow greet fix 'Third attempt'
-grep -q 'Fix limit reached' "$tmp/output"
-expect_exit 0 ./flow greet ready "$review"
-[ ! -e "$log" ] && [ ! -e openspec/changes/archive ]
-[ "$review" = "$(git rev-parse HEAD)" ]
-echo 'OK  two repair rounds in tasks.md, committed evidence per round and no automatic commit or archive'
 mv "$plan" "$tmp/clean-plan"
 ln -s "$tmp/clean-plan" "$plan"
-expect_exit 1 ./flow greet fix 'Do not follow links'
+snapshot
+expect_exit 1 ./flow greet ready "$review"
+grep -q 'linked .*tasks.md' "$tmp/output"
 rm "$plan"
-git restore -- "$plan"
-echo 'OK  linked task history is refused'
+mv "$tmp/clean-plan" "$plan"
+snapshot
+echo 'OK  repair order, required evidence, linked plans and read-only verification'
 
 # A local stand-in verifies invocation and error propagation without a scan database.
 export SCAN_CALLS="$tmp/scans"
@@ -419,6 +399,30 @@ mkdir -p "$tmp/archive"
 archive="$tmp/archive/app build.tar"
 echo 'sample bytes' > "$archive"
 export IMAGE="$archive"
+# Restrict PATH to simulate missing tools even on a fully configured machine.
+(
+    mkdir "$tmp/limited"
+    for tool in dirname git sh; do ln -s "$(command -v "$tool")" "$tmp/limited/$tool"; done
+    cp quality "$tmp/saved-quality"
+    printf '#!/bin/sh\n: > "%s"\nexit 88\n' "$tmp/ran-quality" > quality
+    trap 'cp "$tmp/saved-quality" quality' EXIT
+    expect_exit 88 env PATH="$tmp/limited" ./check style
+    test -f "$tmp/ran-quality"
+    rm "$tmp/ran-quality"
+    expect_exit 2 env PATH="$tmp/limited" ./check security
+    grep -q 'Missing trivy' "$tmp/output"
+    expect_exit 2 env PATH="$tmp/limited" ./check sbom "$archive"
+    grep -q 'Missing trivy' "$tmp/output"
+    ln -s "$tmp/bin/trivy" "$tmp/limited/trivy"
+    expect_exit 2 env PATH="$tmp/limited" ./check image "$archive"
+    grep -q 'Missing jq' "$tmp/output"
+    ln -s "$(command -v jq)" "$tmp/limited/jq"
+    expect_exit 2 env PATH="$tmp/limited" ./check image "$archive"
+    grep -q 'Missing shasum' "$tmp/output"
+    expect_exit 9 env SPEC_RESULT=9 ./check
+    [ ! -e "$tmp/ran-quality" ] && [ ! -e "$SCAN_CALLS" ]
+)
+echo 'OK  missing release tools and invalid specs stop before project work'
 expect_exit 0 ./check
 [ ! -e "$SCAN_CALLS" ]
 expect_exit 2 ./check image
