@@ -5,7 +5,7 @@ once to change the defaults for all linked projects. No credentials belong here.
 
 ## Start
 
-From this folder on the Mac, choose `game`, `web`, `cli`, `infra` or `general`.
+From this folder, choose `game`, `web`, `cli`, `infra` or `general`.
 Use a new folder under an existing parent.
 
 ```sh
@@ -24,6 +24,28 @@ remote. Creation and relinking install a Git-only pre-commit hook by default.
 It checks tracked files against project ignores and staged changes for whitespace
 and conflict markers. Existing hooks take precedence. Append `--no-hook` to skip
 installation for this invocation. The old `--hook` flag still works.
+
+## Development environment
+
+After discovery, have the agent provision a reusable non-root container or VM
+for the chosen stack. Keep the checkout and caches there. Pin dependencies and
+tools, including RTK and Tokrim, in the development environment. Check
+`command -v rtk` and `command -v tkr` in the agent's shell. Use native quiet
+test options. Keep discovery filters out of checks and production images.
+
+The default `runner=workspace` runs directly in that guest. Set
+`STARTER_WORKSPACE=1` only in its provisioning. The marker catches mistakes.
+Isolation comes from the guest. Never set it on the host to get past a failure.
+For Docker, add these options to the development container launch from this folder.
+
+```sh
+--env STARTER_WORKSPACE=1 \
+--mount "type=bind,src=$PWD/PREFERENCES.md,dst=/run/project-starter/PREFERENCES.md,readonly"
+```
+
+In a VM, supply that same optional file read-only at the guest path during setup.
+Keep the host home, credentials and Docker socket out. Use an isolated disposable
+VM for untrusted tools or privileged work. Test releases in a fresh environment.
 
 ## Preferences, backup and restore
 
@@ -65,10 +87,11 @@ content and test a fresh clone. Never publish this starter archive as the projec
 
 ## Configure and verify
 
-- Pick a trusted preloaded Docker image with sh, tar, toolchain and locked dependencies.
-  Set `runner` in [check](template/check) to `name@sha256:digest`. It streams a
-  disposable offline copy with no host mounts. Inspect inputs for secrets. Git, the
-  wrapper and scanners run on the host. For Unity, document `runner=native`.
+- For disposable checks from a trusted Docker client, set `runner` in
+  [check](template/check) to a preloaded `name@sha256:digest` with sh, tar,
+  toolchain and locked dependencies. This streams a disposable offline copy
+  without mounts. Git and scanners run on the caller. For Unity Editor and MCP,
+  document the explicit `runner=native` exception.
 - Fill the three required commands in [quality](template/quality) after choosing the
   stack. Checks fail until configured. Document setup and a working example.
 - Keep Unity at the repo root or in `Game/`. Adjust ignore paths before importing a

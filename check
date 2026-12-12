@@ -22,6 +22,7 @@ cd "$tmp"
 # Keep commit tests independent of the developer's signing, hooks and templates.
 mkdir empty
 export GIT_CONFIG_NOSYSTEM=1 HOME="$tmp" XDG_CONFIG_HOME="$tmp" GIT_TEMPLATE_DIR="$tmp/empty"
+unset STARTER_WORKSPACE
 unset GIT_CONFIG_GLOBAL GIT_CONFIG_COUNT GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 export GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.invalid
 export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.invalid
@@ -57,6 +58,8 @@ for kind in game web cli infra general; do
     [ "$(wc -l < "$tmp/$kind.questions")" -eq 3 ]
     expect_exit 2 "$dest/flow"
     expect_exit 2 "$dest/check"
+    grep -q 'STARTER_WORKSPACE=1' "$tmp/output"
+    expect_exit 2 env STARTER_WORKSPACE=1 "$dest/check"
     grep -q 'unconfigured' "$tmp/output"
     echo "OK  $kind"
 done
@@ -227,6 +230,7 @@ export PATH="$tmp/bin:$PATH"
 cat > "$tmp/bin/docker" <<'STUB'
 #!/bin/sh
 set -eu
+echo docker >> "$HOME/docker.calls"
 if [ "$1 $2" = 'image inspect' ]; then
     [ "$3" = "local/dev@sha256:$(printf '%064d' 0)" ] || exit 32
     [ "${NO_IMAGE:-}" != yes ] || exit 1
@@ -261,16 +265,33 @@ set_runner dev:latest
 expect_exit 2 ./check
 set_runner "local/dev@sha256:$(printf '%064d' 0)"
 export NO_IMAGE=yes
-expect_exit 2 ./check
+expect_exit 2 env STARTER_WORKSPACE=1 ./check
 grep -q 'preload' "$tmp/output"
 unset NO_IMAGE
 expect_exit 0 ./check
 export DOCKER_FAIL=yes
 expect_exit 33 ./check
 unset DOCKER_FAIL
-set_runner native
 rm -r .artifacts .local PREFERENCES.md sub 'test file' .env .env-dir talosconfig secrets.tfvars local.tfstate
 echo 'OK  pinned runner, isolation flags, source selection and no native fallback'
+
+# Simulate provisioning in an existing guest. Neither exploration filter belongs in checks.
+set_runner workspace
+rm "$tmp/docker.calls"
+for tool in tkr rtk; do
+    printf '%s\n' '#!/bin/sh' 'echo filter >> "$HOME/filter.calls"' 'exit 85' > "$tmp/bin/$tool"
+    chmod +x "$tmp/bin/$tool"
+done
+expect_exit 2 env STARTER_WORKSPACE=0 ./check style
+grep -q STARTER_WORKSPACE "$tmp/output"
+export STARTER_WORKSPACE=1
+expect_exit 0 ./check style
+expect_exit 0 ./check
+printf '#!/bin/sh\necho "original diagnostic" >&2\nexit 17\n' > hello
+expect_exit 17 ./check
+grep -qx 'original diagnostic' "$tmp/output"
+printf '#!/bin/sh\necho hello\n' > hello
+echo 'OK  guest guard, direct project checks and original failure diagnostics'
 
 cat > "$tmp/bin/openspec" <<'STUB'
 #!/bin/sh
@@ -581,11 +602,17 @@ mkdir -p openspec/changes/ship/specs/cli
 cp "$dir/proposal.md" openspec/changes/ship/
 git show "$good:$plan" > openspec/changes/ship/tasks.md
 cp "$dir/specs/cli/spec.md" openspec/changes/ship/specs/cli/
+printf '%s\n' '#!/bin/sh' 'echo test >> "$HOME/test.calls"' 'echo hello' > hello
 snapshot
+expect_exit 2 env STARTER_WORKSPACE=0 ./flow ship ready "$review" image "$archive"
+grep -q STARTER_WORKSPACE "$tmp/output"
+[ ! -e "$tmp/test.calls" ]
 export FAIL_SCAN=fs/secret
 expect_exit 23 ./flow ship ready "$review" security
 export FAIL_SCAN=image/vuln
 expect_exit 23 ./flow ship ready "$review" image "$archive"
 unset FAIL_SCAN
 expect_exit 0 ./flow ship ready "$review" image "$archive"
+[ "$(wc -l < "$tmp/test.calls")" -eq 3 ] || fail 'Expected one project test per full check'
+[ ! -e "$tmp/docker.calls" ] && [ ! -e "$tmp/filter.calls" ] || fail 'Guest checks invoked Docker or exploration filters'
 echo 'OK  flow propagates source and container failures and accepts a clean run'

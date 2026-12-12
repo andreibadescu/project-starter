@@ -1,10 +1,11 @@
 #!/bin/sh
-# Project commands run in the same workspace, with no network in container mode.
+# The disposable Docker runner is offline. Workspace checks use the guest as-is.
 set -eu
 fail() { printf '%s\n' "$*" >&2; exit 2; }
 
 # Replace each body with a real, non-interactive command for this project.
-# Pin strict settings in the tool configs. A required tool failure must propagate.
+# Use native quiet flags. Keep test totals, skips, warnings and failure details.
+# Run tools directly. No output filters or pipelines that hide a failing exit.
 strict_build() {
     fail 'Strict compile, type or schema checks are unconfigured. Edit strict_build in quality.'
 }

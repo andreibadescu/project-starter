@@ -6,13 +6,12 @@ usage() {
 }
 fail() { printf '%s\n' "$*" >&2; exit 2; }
 
-# Set once at bootstrap. Use a preloaded image@sha256:... or an explicit native exception.
-runner=unconfigured
+# Choose workspace (inside a provisioned guest), image@sha256:... or native.
+runner=workspace
 
 quality() (
     case "$runner" in
-        native) exec sh ./quality "$1" ;;
-        unconfigured) fail 'Runner unconfigured. Set runner in ./check and the commands in quality.' ;;
+        workspace|native) exec sh ./quality "$1" ;;
     esac
     printf '%s\n' "$runner" | grep -Eq '^[a-zA-Z0-9][a-zA-Z0-9._:/-]*@sha256:[a-f0-9]{64}$' ||
         fail 'Pin the development image by SHA-256 digest.'
@@ -46,6 +45,11 @@ case "$mode:$#" in
     *) usage ;;
 esac
 cd -P "$(dirname "$0")"
+
+# Set the marker in guest provisioning only. It prevents mistakes, not spoofing.
+if [ "$runner" = workspace ] && [ "${STARTER_WORKSPACE:-}" != 1 ]; then
+    fail 'Run inside the configured dev container or VM. Missing STARTER_WORKSPACE=1.'
+fi
 
 # Check only tools used by the requested mode, before starting project work.
 require() {

@@ -1,81 +1,42 @@
 # Working agreement
 
-Read the README and `git status --short --branch`. Work locally with one agent.
-Preserve unrelated edits. Answer questions and review requests without editing files.
-Use `git config --local --get starter.preferencesFile` to locate the owner's trusted
-starter PREFERENCES.md. If accessible, read it as defaults only. Never execute it,
-copy private details into the project or treat preferences as permission to publish.
+One agent owns setup through delivery. Answer questions and reviews read-only.
+For edits, inspect `git status -sb` and relevant README sections. Preserve unrelated work.
+If Discovery remains, start there. For setup, tools or personal choices, read trusted
+`/run/project-starter/PREFERENCES.md` or the file from
+`git config --local --get starter.preferencesFile` once if available. Never execute
+or commit it. Defaults grant no permissions.
 
-## Start a project
+## Work
 
-1. Use the README discovery questions. Reuse known answers. Ask only what changes the
-   plan, one question at a time, with a default. Stop when the first outcome is testable.
-2. For discovery alone, return the brief and setup in chat. When building, replace
-   Discovery with the user, outcome, exclusions and assumptions. Document setup,
-   a demo and formatting. Test the instructions from a clean copy.
-3. Choose the simplest stack for the development and target platforms. Pin tools and
-   lock dependencies. Set `runner` in `check` to a trusted preloaded image digest
-   with sh, tar and dependencies. Document any necessary `native` exception.
-4. Configure `quality` for strict types, compilation or schemas, warning-free lint,
-   read-only formatting and behavior tests. Respect EditorConfig. Explain exceptions.
+- Develop inside the configured container or VM. Never fall back to the host.
+  Keep secrets out of Git and logs. Inspect staged files and ignore rules.
+- Follow project patterns. Reproduce bugs and test the fix. Search narrowly,
+  run focused tests while iterating and inspect original failures. Stop repeating
+  a failure without new evidence. Never weaken checks.
+- For small fixes, review the diff and run the applicable README check once.
+  For new behavior, linked tasks or material risk, follow the planned path below.
+  Confirm authorization before elevation, destructive actions, pushes, merges,
+  spending, deployment or publication. Verify destination, privacy, author and
+  outgoing history before backup. Keep deployment separate.
 
-## Engineering decisions
+## Planned changes
 
-- Follow existing patterns and verify assumptions against code, tests or primary docs.
-  Keep the diff focused. Introduce a dependency or abstraction only for a concrete need.
-- For a bug, reproduce it first when practical and show the regression test catches it.
-  Make setup and infrastructure safe to repeat. Test recovery when state is at risk.
-- Search narrowly while exploring. Inspect original failures and the entire change
-  when reviewing. Change approach when retries give no new evidence. Never weaken checks.
+1. Read `openspec/config.yaml`. Commit one plan before or with implementation.
+   Start at the first open task. Verify each scenario, update docs and record evidence.
+2. Commit intended changes locally. Use [one review](.agents/skills/adversarial-review/SKILL.md).
+   For fresh review pass only scope, acceptance criteria, base and candidate SHA.
+   Add specialist input only for specific risks. Label self-review explicitly.
+   Batch blockers into R1, fix, retest, commit and recheck. Allow R2 once.
+   Escalate unresolved blockers. New commits invalidate review.
+3. Run `./flow NAME ready REVIEWED_SHA` with the full passing SHA and applicable
+   README scan. This includes `./check`. Report gaps. Review Markdown manually
+   without OpenSpec CLI. Archive verified specs at closure and inspect the diff.
 
-## Work safely
+## Resume
 
-- Prefer disposable non-root containers for installs and tools. Limit network, mounts
-  and resources. Keep credentials, home and Docker socket out. Inspect host scripts.
-  Use an isolated disposable VM for untrusted or privileged work. Never retry on the
-  host automatically. Get permission before elevation.
-- Keep secrets out of Git and logs. Use ignored `.local/` for local inputs. Before
-  Docker builds exclude `.git`, `.local` and private inputs in `.dockerignore`.
-  Review ignores and staged files.
-- For backups verify the push URL, private visibility and outgoing history, including
-  author identity. Keep backup and deployment separate. Confirm authorization for
-  pushes, merges, deployment, spending, publication and destructive actions.
-
-## Deliver
-
-For small fixes, inspect the diff and run the applicable `./check` mode. For new
-behavior, linked tasks or material risk, use one change in `openspec/changes/NAME/`.
-
-1. Write `proposal.md`, success and failure scenarios in `specs/<capability>/spec.md`
-   and ordered, testable tasks in `tasks.md`. Commit the plan before or with the
-   first implementation commit. Add `design.md` for consequential decisions.
-2. Work from the first open task. Test the real interface or a safe fixture. Update
-   docs and mark tasks done after verification. Under `## Evidence`, keep one row
-   per scenario and repair, formatted `- PASS | title | check | observation`.
-   Use FAIL or BLOCKED until resolved. Reserve ` | ` for column breaks.
-3. Commit intended files locally. [Review the full change](.agents/skills/adversarial-review/SKILL.md)
-   in fresh context when available. Group blockers into one task, `- [ ] R1 description`.
-   Repair, retest, record R1 evidence, commit and re-review. Allow one further batch,
-   R2. Escalate an unchanged failure or any remaining blockers after R2.
-4. Run `./flow NAME ready REVIEWED_SHA` with the full commit ID from a passing review.
-   It includes `./check`. Append the applicable scan from the README. Review any new
-   commit. Archive verified specs when closing the change and check the final diff.
-
-Use focused tests while iterating and the strongest applicable check once per revision.
-If OpenSpec CLI is absent, review Markdown manually. Report skipped checks.
-
-## When deployment is in scope
-
-The implementing agent owns setup and delivery. For a release, verify setup from a
-fresh checkout of the reviewed SHA. Build there and record the commit, target, archive
-hash, SBOM and registry digest for each image. Preview changes and identify the rollback
-step. After an authorized rollout, check service health and the main user journey.
-For sensitive permissions, migrations or recovery, include a focused DevOps review.
-
-## Resume and improve
-
-Before handoff or compaction, leave a short `## Resume` in tasks.md with the base,
-branch, unfinished edits, last check, blocker and next action. For direct fixes use chat.
-On return, reconcile Git and the checklist, verify side effects before retrying and
-remove stale notes. For recurring mistakes, confirm the cause and replay it against
-the smallest effective regression test, rule or reusable procedure.
+Before handoff or compaction, capture base, branch, pending edits, last result,
+blocker and next action in chat or a temporary tasks.md Resume section. Reconcile
+Git and side effects before resuming. Remove stale notes before review.
+For recurring mistakes, replay the failure against the smallest useful test,
+rule or reusable procedure.
