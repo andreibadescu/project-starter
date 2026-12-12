@@ -29,9 +29,9 @@ installation for this invocation. The old `--hook` flag still works.
 
 ## Development environment
 
-Install nothing on the host. After discovery, have the agent provision a reusable
-non-root container or VM for the chosen stack. Keep the checkout under `~/p` on the
-host and mount only that folder. Keep toolchains and caches in the guest.
+Install nothing on the host. Keep checkouts under `~/p` and toolchains and caches
+in the guest. Keep secrets outside the checkout, including ignored files. A live
+mount exposes the contents of `.env`, `.local/` and Git history to the guest.
 Pin dependencies and tools, including RTK and Tokrim, in the development environment. Check
 `command -v rtk` and `command -v tkr` in the agent's shell. Use native quiet
 test options. Keep discovery filters out of checks and production images.
@@ -39,24 +39,51 @@ test options. Keep discovery filters out of checks and production images.
 The default `runner=workspace` runs directly in that guest. Set
 `STARTER_WORKSPACE=1` only in its provisioning. The marker catches mistakes.
 Isolation comes from the guest. Never set it on the host to get past a failure.
-For Docker, add these options to the development container launch. Colima shares
-only `~/p`, so keep this starter and every project there. Replace PROJECT.
+### Live editing
+
+Use a trusted Linux development image with a non-root `dev` user that can edit
+the checkout. Add `RUN git config --system --add safe.directory /workspace`
+when building the image. Set `DEV_IMAGE` to its pinned reference and replace
+`PROJECT` below. Give the container no other writable path to this checkout.
+Never use `--privileged`, add capabilities or mount home or the Docker socket.
 
 ```sh
---env STARTER_WORKSPACE=1 --workdir /workspace \
---mount "type=bind,src=$HOME/p/PROJECT,dst=/workspace" \
---mount "type=bind,src=$HOME/p/project-starter/PREFERENCES.md,dst=/run/project-starter/PREFERENCES.md,readonly"
+project="$HOME/p/PROJECT"
+test -d "$project/.git" && test ! -L "$project/.git" &&
+docker run --rm -it --user dev --cap-drop ALL --security-opt no-new-privileges \
+  --env STARTER_WORKSPACE=1 --workdir /workspace \
+  --mount "type=bind,src=$project,dst=/workspace" \
+  --mount "type=bind,src=$project/.git,dst=/workspace/.git,readonly" \
+  --mount "type=bind,src=$HOME/p/project-starter/PREFERENCES.md,dst=/run/project-starter/PREFERENCES.md,readonly" \
+  --entrypoint /bin/sh "${DEV_IMAGE:?Set DEV_IMAGE}" -ec '
+    test "$(id -u)" -ne 0
+    grep -Eq " /workspace/\.git ro(,| )" /proc/self/mountinfo
+    exec /bin/sh'
 ```
 
-Files written in the container stay owned by your Mac user. The mount point shows as
-root inside the guest, so add `RUN git config --system --add safe.directory /workspace`
-to the development image. Commit, sign and push from the host. The guest never gets
-SSH keys, tokens or the Docker socket.
+If `.git` is a pointer file (linked worktree or separate Git directory), a symlink
+or lacks its own read-only mount, stop and use a VM-local clone. Commit, sign
+and push from the host. The protected mount prevents changes to host Git hooks
+and configuration through that path. Guest-written files can still trigger host
+tools such as direnv via `.envrc` or editor tasks, or mislead an agent reading
+`AGENTS.md`. Inspect changes before trusting them. Run any README-declared
+`runner=native` verification from a clean checkout of the reviewed commit outside
+all guest-writable paths.
 
-In a VM, supply that same optional file read-only at the guest path during setup.
-Keep the host home, credentials and Docker socket out. Use an isolated disposable
-VM for untrusted tools or privileged work. Test releases in a fresh environment.
-The only host exception is a README-declared `runner=native`, such as the Unity Editor.
+### Isolated builds and integration tests
+
+Direct builds in a VM with a writable host checkout leave Git metadata exposed.
+For untrusted dependencies, stream a source snapshot into a VM-local workspace
+without host shares. Return edits as a diff for inspection. Never mirror the
+guest tree back. For checks requiring Git, use a VM-local clone at the reviewed
+commit. Test releases in a fresh environment.
+
+For kind and other privileged workloads, start a separate disposable VM only
+for integration tests. Verify it has no host shares, including inherited defaults.
+Transfer only the built image archive and required test inputs. Verify the archive
+SHA-256 and image digest against the build record. Dispose of the VM afterward.
+
+### Starter self-test
 
 Run this starter's own `./check` the same way, never on the host. It needs sh, Git,
 jq and GNU tar but no network. Build the image once, then stream a clean copy in:
@@ -65,7 +92,7 @@ jq and GNU tar but no network. Build the image once, then stream a clean copy in
 printf '%s\n' 'FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf' \
   'RUN apk add --no-cache git jq tar' | docker build -q -t project-starter-check -
 git archive HEAD | docker run --rm -i --network none --read-only --user 65534:65534 \
-  --cap-drop ALL --tmpfs /tmp:rw,exec,size=512m -e HOME=/tmp project-starter-check \
+  --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,exec,size=512m -e HOME=/tmp project-starter-check \
   sh -c 'mkdir /tmp/s && cd /tmp/s && tar -x && ./check'
 ```
 
@@ -119,9 +146,9 @@ content and test a fresh clone. Never publish this starter archive as the projec
 - Fill the three required commands in [quality](template/quality) after choosing the
   stack. Checks fail until configured. Document setup and a working example.
 - Keep Unity at the repo root or in `Game/`. Adjust ignore paths before importing a
-  different layout. Generate private Talos files under `.local/`. The infrastructure
+  different layout. Generate private Talos files outside the checkout. The infrastructure
   profile ignores `secrets.yaml`. Name encrypted Flux manifests `secrets.sops.yaml`.
-- Keep private inputs outside the tree or under ignored `.local/`. Inspect ignores
+- Keep private inputs outside the tree. Inspect ignores
   before the first commit. Narrow rules deliberately for legitimate source files.
   Set a project-specific `.dockerignore` before building. Never rely on filenames
   alone to find secrets.

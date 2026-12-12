@@ -13,9 +13,15 @@ identifiers, private paths and live configuration out of this file.
   `Co-Authored-By`, `Generated with` or other agent attribution lines, including
   merges and amended commits. Rewriting published history needs explicit approval.
 - Apple Silicon Mac, 24 GB. Never develop on or install tools on the macOS host.
-  Keep the starter and projects under `~/p`, the only folder Colima shares. Run
-  tools, builds, tests and scans in ARM64 Colima containers with only the project
-  folder mounted. Never mount home, SSH keys, credentials or the Docker socket.
+  Keep projects under `~/p` and secrets outside them. For live edits use non-root
+  ARM64 Colima containers with all capabilities dropped and no new privileges.
+  Mount only the checkout writable, its real `.git` directory and preferences
+  read-only. Allow no alternate writable path, home mount or Docker socket.
+  For a Git pointer or missing protective mount use a VM-local clone. Never
+  build directly in a VM with a writable host checkout. Use VM-local snapshots
+  for untrusted dependencies and a separate share-free disposable VM for kind
+  and other privileged tests. Run native checks in a clean reviewed checkout
+  outside guest write access.
   Commit, sign and push from the host, where the signing key stays. Provision pinned RTK
   (`rtk`) and Tokrim (`tkr`) in the agent's development container or VM. Verify
   them there. Keep both out of production images.

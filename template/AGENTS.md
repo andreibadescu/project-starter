@@ -15,7 +15,9 @@ or commit it. Defaults grant no permissions.
 
 - Develop and install tools only inside the configured container or VM. Never fall
   back to the host. The sole exception is a `runner=native` the README declares.
-  Keep secrets out of Git and logs. Inspect staged files and ignore rules.
+  For live edits use an unprivileged non-root container with the real `.git`
+  mounted read-only or a VM-local clone. Keep secrets outside the checkout
+  and logs. Inspect staged files and ignore rules.
 - Follow project patterns. Reproduce bugs and test the fix. Search narrowly,
   run focused tests while iterating and inspect original failures. Stop repeating
   a failure without new evidence. Never weaken checks.
