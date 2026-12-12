@@ -63,8 +63,14 @@ behavior, linked tasks or material risk, use one change in `openspec/changes/NAM
 
 Use focused tests while iterating and the strongest applicable check once per revision.
 If OpenSpec CLI is absent, review Markdown manually. Report skipped checks.
-For release, verify setup in a fresh checkout of the reviewed SHA. Build there and
-record SHA, target, archive hash, SBOM and registry digest for each image.
+
+## When deployment is in scope
+
+The implementing agent owns setup and delivery. For a release, verify setup from a
+fresh checkout of the reviewed SHA. Build there and record the commit, target, archive
+hash, SBOM and registry digest for each image. Preview changes and identify the rollback
+step. After an authorized rollout, check service health and the main user journey.
+For sensitive permissions, migrations or recovery, include a focused DevOps review.
 
 ## Resume and improve
 

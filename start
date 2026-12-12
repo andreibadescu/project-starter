@@ -2,13 +2,46 @@
 # Create a fresh local project, or reconnect a clone to the private starter.
 set -eu
 usage() {
-    echo 'Usage: ./start {game|web|cli|infra|general} NEW_DIRECTORY [--hook]' >&2
-    echo '       ./start --link EXISTING_PROJECT [--hook]' >&2
-    exit 2
+    echo 'Usage: ./start PROFILE NEW_DIRECTORY [--no-hook]'
+    echo '       ./start --link PROJECT_DIRECTORY [--no-hook]'
+    echo '       ./start --help'
 }
-case "$#:${3-}" in 2:|3:--hook) ;; *) usage ;; esac
-[ -n "$2" ] || usage
+help_text() {
+    usage
+    cat <<'HELP'
+
+Create a local Git project on main and link your private preferences.
+Choose a new directory under an existing parent.
+
+Profiles
+  game      Unity, play tests and asset metadata
+  web       Web apps, browser testing and responsive layouts
+  cli       Developer tools, exit codes and repeatable commands
+  infra     Infrastructure previews, repeat runs and recovery
+  general   Any other project
+
+Options
+  --link    Reconnect an existing starter checkout after cloning or moving.
+  --no-hook Skip installing the local pre-commit hook. Leaves existing hooks alone.
+  --hook    Install the hook if possible (default).
+  -h, --help, help  Show this help.
+
+Examples
+  ./start game ~/p/my-game
+  ./start cli ~/p/my-tool --no-hook
+  ./start --link ~/p/my-tool
+
+The hook checks ignored files, whitespace and conflict markers using Git only.
+Existing hooks take precedence. No tools are installed or repositories published.
+HELP
+}
+invalid() { usage >&2; echo 'Run ./start --help for profiles and examples.' >&2; exit 2; }
+case "${1-}" in -h|--help|help) help_text; exit 0 ;; esac
+[ "$#" -gt 0 ] || { help_text; exit 0; }
+case "$#:${3-}" in 2:|3:--hook|3:--no-hook) ;; *) invalid ;; esac
 case "$2" in
+    -h|--help) help_text; exit 0 ;;
+    ''|-*) invalid ;;
     /*) target=$2 ;;
     *) target=$PWD/$2 ;;
 esac
@@ -22,11 +55,11 @@ prefs=$PWD/PREFERENCES.md
 [ -f "$prefs" ] && [ ! -L "$prefs" ] || { echo 'Missing or linked PREFERENCES.md' >&2; exit 1; }
 configure_local() {
     git -C "$target" config --local starter.preferencesFile "$prefs"
-    [ "${1-}" = --hook ] || return 0
+    [ "${1-}" != --no-hook ] || return 0
     hooks=$target/.git/hooks
     if git -C "$target" config --get core.hooksPath >/dev/null ||
        [ -L "$hooks" ] || [ -e "$hooks/pre-commit" ] || [ -L "$hooks/pre-commit" ]; then
-        echo 'Existing hook setup preserved. No hook installed.' >&2
+        echo 'Kept the existing hook configuration.' >&2
     else
         mkdir -p "$hooks"
         (set -C; cat > "$hooks/pre-commit" <<'HOOK'
@@ -38,12 +71,12 @@ exec git diff --cached --check --no-ext-diff --no-textconv
 HOOK
         )
         chmod +x "$hooks/pre-commit"
-        echo 'Enabled local checks for ignored files, whitespace and conflicts.'
+        echo 'Enabled Git pre-commit checks.'
     fi
 }
 
 if [ "$1" = --link ]; then
-    [ -d "$target/.git" ] && [ -f "$target/AGENTS.md" ] &&
+    [ -d "$target/.git" ] && [ ! -L "$target/.git" ] && [ -f "$target/AGENTS.md" ] &&
         [ "$(git -C "$target" rev-parse --show-toplevel)" = "$(cd -P "$target" && pwd -P)" ] ||
         { echo 'Expected a starter checkout with Git and AGENTS.md.' >&2; exit 1; }
     configure_local "${3-}"
@@ -69,7 +102,7 @@ case "$1" in
     general)
         question='Where must this run, and what constraints would change the design?'
         proof='Demonstrate a useful result from a clean checkout and check one realistic failure.' ;;
-    *) usage ;;
+    *) echo "Unknown profile: $1" >&2; invalid ;;
 esac
 mkdir "$target"
 cd template
@@ -125,4 +158,4 @@ BRIEF
 git init -q -b main "$target"
 configure_local "${3-}"
 printf 'Created project of type %s in %s\n' "$1" "$target"
-printf '%s\n' 'Open the new folder and give your agent the idea. Discovery questions are in README.md.'
+printf '%s\n' 'Open the folder and tell your agent "Read AGENTS.md and help me build ..."'

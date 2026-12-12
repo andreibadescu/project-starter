@@ -10,8 +10,10 @@ private URLs, machine paths and live configuration out of this file.
   and a fresh adversarial review for consequential changes. Skip PRs and issues.
 - On my Apple Silicon Mac (24 GB), use ARM64 tooling and Docker with Colima.
   Keep installs isolated. Avoid privileged containers and broad host mounts.
-  Use RTK for noisy commands and Tokrim for research when available. Inspect raw
-  output for failures, reviews and final checks.
+- Default to RTK (`rtk`) for noisy local exploration and Tokrim (`tkr`) for reading
+  GitHub and HTTP responses. Use one filter at a time. Use raw output for exact
+  values, automation, debugging, review and verification. If a tool is missing,
+  continue with targeted raw commands. Never rerun a side effect to recover output.
 - For games, use the native Unity Editor with Unity MCP. Test EditMode, PlayMode
   and one playable loop. Preserve asset metadata. Use Git LFS selectively.
 - For web apps, assume self-hosting on Linux AMD64 with Talos and Flux unless

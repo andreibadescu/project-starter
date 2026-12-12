@@ -9,7 +9,8 @@ From this folder on the Mac, choose `game`, `web`, `cli`, `infra` or `general`.
 Use a new folder under an existing parent.
 
 ```sh
-./start cli ~/p/bundle-size --hook
+./start --help
+./start cli ~/p/bundle-size
 ```
 
 Open the new folder in Codex or Devin and describe the idea. For example, try this.
@@ -19,8 +20,10 @@ Open the new folder in Codex or Devin and describe the idea. For example, try th
 > Exclude directories. Configure and verify the project locally.
 
 The starter creates fresh Git history on `main`. It installs no tools and sets no
-remote. The optional hook checks tracked files against project ignores and staged
-changes for whitespace and conflicts. Existing hooks take precedence.
+remote. Creation and relinking install a Git-only pre-commit hook by default.
+It checks tracked files against project ignores and staged changes for whitespace
+and conflict markers. Existing hooks take precedence. Append `--no-hook` to skip
+installation for this invocation. The old `--hook` flag still works.
 
 ## Preferences, backup and restore
 
@@ -35,7 +38,7 @@ tracked instructions. Reconnect trusted clones with the command below.
   author details and private paths. Verify the exact push URL, GitHub owner and
   private visibility. Keep deployment branches watched by Flux separate.
 - **Restore.** Clone the starter and project. From the starter run
-  `./start --link ~/p/bundle-size --hook`. Repeat after moving the starter.
+  `./start --link ~/p/bundle-size`. Repeat after moving the starter.
   Linking changes local settings only. For projects older than v0.9, also copy the
   preference lookup paragraph from the starter's AGENTS.md. Back up credentials,
   local state and databases separately.

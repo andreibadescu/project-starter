@@ -25,6 +25,20 @@ export GIT_CONFIG_NOSYSTEM=1 HOME="$tmp" XDG_CONFIG_HOME="$tmp" GIT_TEMPLATE_DIR
 unset GIT_CONFIG_GLOBAL GIT_CONFIG_COUNT GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 export GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.invalid
 export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.invalid
+# Help is read-only and available before Git or the profile is configured.
+expect_exit 0 "$root/start"
+cp "$tmp/output" "$tmp/help"
+for option in -h --help help; do
+    expect_exit 0 "$root/start" "$option"
+    cmp "$tmp/help" "$tmp/output"
+done
+expect_exit 0 "$root/start" web --help
+cmp "$tmp/help" "$tmp/output"
+for word in game web cli infra general --link --no-hook; do grep -Fq -e "$word" "$tmp/help"; done
+expect_exit 2 "$root/start" cli --no-hook
+expect_exit 2 "$root/start" cli unexpected --oops
+[ ! -e ./--help ] && [ ! -e ./--no-hook ] && [ ! -e unexpected ] || fail 'Option created a directory'
+echo 'OK  start help, examples and invalid flags'
 for kind in game web cli infra general; do
     dest="sample $kind"
     "$root/start" "$kind" "$dest" >/dev/null
@@ -32,7 +46,7 @@ for kind in game web cli infra general; do
     [ -z "$(git -C "$dest" remote)" ]
     [ -x "$dest/check" ]
     [ ! -e "$dest/start" ]
-    [ ! -e "$dest/.git/hooks/pre-commit" ]
+    [ -x "$dest/.git/hooks/pre-commit" ]
     for file in AGENTS.md check quality flow openspec/config.yaml .agents/skills/adversarial-review/SKILL.md; do
         cmp "$root/template/$file" "$dest/$file"
     done
@@ -112,7 +126,9 @@ echo 'OK  profile-specific discovery in the README'
     [ ! -e 'restored app/PREFERENCES.md' ] && [ ! -e 'restored app/.local' ]
     mv 'restored starter' 'moved starter'
     expect_exit 1 './moved starter/start' --link 'restored app/openspec'
-    expect_exit 0 './moved starter/start' --link 'restored app' --hook
+    expect_exit 0 './moved starter/start' --link 'restored app' --no-hook
+    [ ! -e 'restored app/.git/hooks/pre-commit' ]
+    expect_exit 0 './moved starter/start' --link 'restored app'
     prefs=$(git -C 'restored app' config --local --get starter.preferencesFile)
     cmp "$prefs" 'moved starter/PREFERENCES.md'
     test -x 'restored app/.git/hooks/pre-commit'
@@ -128,7 +144,13 @@ grep -qx 'preserve me' 'sample game/README.md'
 echo 'OK  invalid profile and existing directory refused'
 
 expect_exit 2 "$root/start" web typo --hooks
-expect_exit 0 "$root/start" web 'hook test' --hook
+expect_exit 0 "$root/start" cli opted-out --no-hook
+[ ! -e opted-out/.git/hooks/pre-commit ]
+[ "$(git -C opted-out config --local --get starter.preferencesFile)" = "$root/PREFERENCES.md" ]
+expect_exit 0 "$root/start" web legacy --hook
+[ -x legacy/.git/hooks/pre-commit ]
+expect_exit 0 "$root/start" web 'hook test'
+expect_exit 0 "$root/start" --link 'hook test' --no-hook
 (
     cd 'hook test'
     [ -x .git/hooks/pre-commit ]
@@ -154,12 +176,12 @@ expect_exit 0 "$root/start" web 'hook test' --hook
 )
 mkdir -p custom/hooks
 echo 'original' > custom/hooks/pre-commit
-GIT_TEMPLATE_DIR="$tmp/custom" "$root/start" web existing --hook >"$tmp/output" 2>&1
+GIT_TEMPLATE_DIR="$tmp/custom" "$root/start" web existing >"$tmp/output" 2>&1
 grep -qx original existing/.git/hooks/pre-commit
 git config --file "$tmp/custom/.gitconfig" core.hooksPath "$tmp/custom/hooks"
-HOME="$tmp/custom" "$root/start" web configured --hook >"$tmp/output" 2>&1
+HOME="$tmp/custom" "$root/start" web configured >"$tmp/output" 2>&1
 [ ! -e configured/.git/hooks/pre-commit ]
-echo 'OK  opt-in hook checks staged content only and preserves existing hooks'
+echo 'OK  default pre-commit checks, opt-out, legacy flag and hook preservation'
 
 cd 'sample cli'
 git check-ignore -q .env.local
@@ -280,7 +302,7 @@ snapshot
 expect_exit 1 ./flow greet ready "$review"
 grep -q 'spec.md' "$tmp/output"
 spec=$dir/specs/cli/spec.md
-echo '  ' > "$spec"
+: > "$spec"
 snapshot
 expect_exit 1 ./flow greet ready "$review"
 grep -q 'No scenarios' "$tmp/output"
@@ -386,7 +408,10 @@ expect_exit 1 ./flow greet ready "$review"
 grep -q 'Missing PASS evidence for Another' "$tmp/output"
 git show "$good:$spec" > "$spec"
 printf '%s\n' '<<<<<<< HEAD' hello '=======' bye '>>>>>>> other' > merged.md
-snapshot
+# Simulate a bad commit arriving from a clone without the hook.
+git add -A
+git -c core.hooksPath="$tmp/empty" commit -qm fixture
+review=$(git rev-parse HEAD)
 expect_exit 2 ./flow greet ready "$review"
 grep -q 'conflict marker' "$tmp/output"
 rm merged.md
