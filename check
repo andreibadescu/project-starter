@@ -424,6 +424,14 @@ git show "$good:$plan" | sed -n '/^## Evidence/,$p' >> "$plan"
 snapshot
 expect_exit 1 ./flow greet ready "$review"
 grep -q 'task list' "$tmp/output"
+# A task for the review or flow could never be ticked without invalidating the review.
+for task in '- [ ] 8.2 Commit, run one adversarial review and ./flow greet ready SHA' \
+            '- [x] 8.3 Run `./flow greet ready SHA`' '- [x] 8.4 Adversarial review'; do
+    { printf '%s\n' "$task"; git show "$good:$plan"; } > "$plan"
+    snapshot
+    expect_exit 1 ./flow greet ready "$review"
+    grep -q 'never tasks' "$tmp/output"
+done
 echo 'OK  empty, ambiguous and unfinished checklists rejected'
 for row in '- FAIL | Greeting | ./hello | wrong word' '- BLOCKED | Greeting | ./hello | missing' \
            '- PASS | Greeting | ./hello | duplicate' '- Greeting => ./hello => FAIL'; do
