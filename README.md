@@ -1,24 +1,36 @@
 # Project starter
 
-A local Git template for one developer and a coding agent. Start with the short
-[working agreement](template/AGENTS.md). Read the scripts when you need to change them.
+One developer, one agent and local Git. The [working agreement](template/AGENTS.md)
+covers the workflow. No background service, automatic installs or remote setup.
 
-## Create a project
+## Start with an idea
 
-Use a POSIX shell and Git 2.28+ on macOS or Linux. Choose `game`, `web`, `cli`,
-`infra` or `general`. Each gives you a different first verification exercise.
+Choose `game`, `web`, `cli`, `infra` or `general`. Use a new directory under an existing
+parent on macOS or Linux with a POSIX shell and Git 2.28+.
 
 ```sh
 ./start cli ../bundle-size
 cd ../bundle-size
+./flow
 ```
 
-The parent must exist and the destination must be new. No remote, dependency install
-or container starts automatically. Open the new folder as the project root and try this.
+Open that folder in your coding assistant. For **discovery only**, try this.
 
-> Read AGENTS.md. Build a CLI that sums file sizes. Accept paths containing spaces.
-> A missing file must fail without a partial total. Configure the checks, verify the
-> behavior and update the README. Keep all work local.
+> Read AGENTS.md. I want to know how large my release bundle will be before uploading
+> it. Help me define the first version and recommend a setup. Stop before editing files.
+
+A useful question is “If one file is missing, should the command still print a total?”
+The answer changes the acceptance test. The agent can choose routine tools itself.
+
+For **implementation**, add your decisions and ask the agent to build.
+
+> Build it as a local CLI. Accept paths containing spaces. For any missing file,
+> exit unsuccessfully without printing a partial total. Leave directories out.
+> Configure the project, verify the first release and keep the work local.
+
+The agent replaces the README's Discovery section with the brief, records precise scenarios
+in OpenSpec and tests the documented setup from a clean copy. Later, `./flow` lists active
+changes. It only reads files. The conversation and engineering decisions happen in the agent.
 
 ## Protect the laptop
 
@@ -32,27 +44,20 @@ Native tools such as Xcode may need the host. Document the exception and keep it
 Prefer a specific device or capability over full privilege. For privileged or untrusted
 work, use an isolated disposable VM after confirming scope. See [Docker privileges](https://docs.docker.com/reference/cli/docker/container/run/#privileged).
 
-## Configure checks once
+## Configure once
 
-Edit three functions at the top of the generated [check script](template/check).
-Unconfigured checks fail. Pin tools and keep their settings in Git.
+The agent chooses a minimal environment, pins the tools, locks dependencies and documents
+setup, run and format commands. It replaces three placeholders in [check](template/check).
+Each placeholder fails until configured.
 
-| Function | Set up |
+| Function | Responsibility |
 | --- | --- |
-| `strict_lint` | Read-only formatting and zero-warning lint. One tool can cover both. |
+| `strict_lint` | Read-only formatting and zero-warning lint. Respect [EditorConfig](template/.editorconfig). |
 | `strict_build` | Strict compilation, type checks or schema validation. Fail on first-party warnings. |
-| `project_tests` | Check observable behavior, including failure cases. |
+| `project_tests` | Exercise both the success and failure examples. Check output and exit status for a CLI. |
 
-[EditorConfig](template/.editorconfig) sets UTF-8, LF, final newlines and whitespace defaults.
-Use the stack's formatter for source, docs and configuration where supported. Document its
-write command and format only intended files. For example, on a Mac with Swift 6, run
-`xcrun swift-format format --in-place main.swift` to edit and use
-`xcrun swift-format lint --strict main.swift` in `strict_lint` to verify.
-
-**Optional Git hook.** Add `--hook` to `./start` for a new repository. It runs only
-`git diff --cached --check` to catch whitespace errors and conflict markers in staged
-changes. It never edits or stages files. Existing hook setups take precedence. The hook
-is local to this clone and can be bypassed. Run project tools in the development environment.
+**Optional hook.** Append `--hook` to `./start` for Git's staged whitespace and conflict
+checks. Existing hook setups take precedence. It runs no project tools and edits nothing.
 
 ## Daily workflow
 
@@ -80,6 +85,13 @@ Keep `review.md` in Git. [Resume](template/.agents/skills/resume-work/SKILL.md) 
 counting the same round twice. [Review](template/.agents/skills/adversarial-review/SKILL.md)
 all recorded findings. Allow two fix rounds, then escalate unresolved blockers.
 Append `security` or `image PATH.tar` to `ready` when needed. A pass never pushes or deploys.
+
+## When a mistake repeats
+
+Compare the causes before adding process. If different fixes keep printing partial totals,
+test for empty stdout on a missing file and prove the test catches the failure. Use a short
+rule for a judgment call or refine a skill for a repeated procedure. Keep the improvement
+in the project. Propose a template change only when it would help other projects too.
 
 ## Release checks
 

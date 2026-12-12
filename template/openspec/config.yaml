@@ -3,10 +3,11 @@ rules:
   proposal:
     - State who benefits, the observable outcome, and what is out of scope.
   specs:
-    - Include a concrete failure or boundary scenario where behavior can go wrong.
+    - Turn the first outcome into observable success and failure scenarios.
   design:
-    - Record consequential choices and tradeoffs. Cover recovery if state can be lost.
+    - Explain consequential choices and constraints. Cover recovery if state can be lost.
   tasks:
     - "Use Markdown checklist items beginning with - [ ] and mark verified items - [x]."
     - Order small, independently verifiable tasks by dependency. Name the check for each.
-    - Include validation of strict project checks and any required source or image scan.
+    - On first setup, verify the documented commands in a clean workspace.
+    - Include strict checks, applicable scans and a regression test for repeat defects.

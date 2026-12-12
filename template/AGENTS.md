@@ -1,37 +1,46 @@
 # Working agreement
 
-Read the README and `git status --short --branch`. Preserve unrelated edits.
-Answer questions and review requests without editing files or recording fix rounds.
+Read the README and inspect `git status --short --branch`. Preserve unrelated edits.
+Answer questions and review requests without changing files or recording fix rounds.
 
-## Protect the host
+## Discover the first useful release
 
-- Prefer a disposable, non-root development container for installs, tools, builds and tests.
-  Use a trusted, pinned image. Limit network access and writable mounts. Keep credentials,
-  the home directory, SSH agent and Docker socket out. A mounted checkout can be changed.
-- For unfamiliar code, use a throwaway copy without host mounts or secrets. Review changes
-  before bringing them back. Use an isolated disposable VM for untrusted or privileged work.
-- For native SDKs, hardware or privileged operations, explain the exception. Limit it to
-  the required step and device or capability. Get explicit authorization before granting
-  elevated access. Never silently retry a failed container command on the host.
+Use `./flow` to see the starter questions or active changes. Reuse answers from the
+request and repo. Ask one question at a time only when the answer changes the plan.
+Offer a default and explain its tradeoff. Stop asking once the first outcome is testable.
 
-## Set up once
+Summarize who benefits, the smallest useful result, a success and failure example,
+exclusions and constraints. Label assumptions. For discovery alone, return this brief
+and a recommended setup in chat. When building, rename `## Discovery` to
+`## First release` and replace the prompts with scope. Put detailed scenarios in OpenSpec.
+Revisit only what changes.
 
-Replace README prompts with the goal, environment, run and format commands. Pin tools and
-lock dependencies. Configure the three functions in `./check` for every first-party language.
+## Configure the project
 
-- `strict_lint` verifies formatting and strict lint without edits. Reuse integrated formatters.
-  Follow `.editorconfig` for text. Format only intended files and review the diff.
-- `strict_build` compiles or type-checks with warnings as errors. Use syntax or schema checks
-  where compilation does not apply. `project_tests` exercises behavior and regressions.
-- Fix causes. Keep unavoidable exceptions narrow, with a reason and a review date.
+- Respect existing conventions. Choose the simplest stack that meets the brief. Identify
+  the development and target platforms separately. Explain the main tradeoff. Resolve
+  consequential decisions with the owner and proceed on reversible defaults.
+- Prefer a disposable non-root container with a trusted pinned image. Limit network and
+  writable mounts. Keep credentials, home, SSH agent and Docker socket out. For unfamiliar
+  code use a throwaway copy without host mounts and review edits before copying back.
+  Isolate untrusted or privileged work in a disposable VM. Limit native exceptions to
+  the needed step or device. Explain why and get explicit authorization for elevation.
+  Never silently retry a failed container command on the host.
+- Implement the environment and tool configs the first release needs. Pin tools and lock
+  dependencies. Write exact setup, run and format commands in the README. Test them from
+  a clean checkout or equivalent scratch copy. Report anything you couldn't verify.
+- Wire `./check` for every first-party language. Use `strict_lint` for read-only formatting
+  and lint, `strict_build` for strict compilation, types or schemas, and `project_tests`
+  for behavior. Treat warnings as errors. Follow `.editorconfig`. Format only intended files.
+  Keep exceptions narrow, with a reason and a review date.
 
 ## Deliver the change
 
 1. **Orchestrator** — For a small fix, reproduce, repair, inspect the diff and run `./check`.
-   For new behavior, linked tasks or significant risk, follow the planned path below.
-2. **Product and Architect** — Clarify outcome and exclusions. In `openspec/changes/NAME/`,
-   write `proposal.md`, testable scenarios in `specs/<capability>/spec.md` and significant
-   decisions in `design.md`. Review sensitive data, permissions and recovery up front.
+   Use the planned path below for new behavior, linked tasks or significant risk.
+2. **Product and Architect** — In `openspec/changes/NAME/`, write `proposal.md`, testable
+   scenarios in `specs/<capability>/spec.md` and significant decisions in `design.md`.
+   Review sensitive data, permissions and recovery up front.
 3. **Planner** — Record the base commit if available. Order `- [ ]` tasks in `tasks.md`
    by dependency, each with a check. Use the same Markdown if OpenSpec is unavailable.
 4. **Developer and QA** — Run `./flow NAME`. Take the next unblocked task. Verify before
@@ -57,3 +66,11 @@ Block on detected secrets, High or Critical vulnerabilities or misconfigurations
 required checks. Keep secrets out of reports and Git. Commit only intended files, including
 `review.md` when created. Confirm the target and authorization before irreversible changes,
 pushes or deployments. A GitOps push may deploy.
+
+## Prevent repeat mistakes
+
+When a failure recurs, confirm the same cause from tests, reviews or Git history. Prefer
+a regression test or automated check for a detectable error, a short rule for a judgment
+call, or an existing skill for a repeated procedure. Pick the smallest effective change.
+Replay the failure and a valid case. Record the evidence in the change or commit. Keep
+fixes local and suggest broadly reusable improvements to the owner. Skip a separate log.

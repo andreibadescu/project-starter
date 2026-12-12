@@ -4,9 +4,32 @@ set -eu
 cd -P "$(dirname "$0")"
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 usage() {
+    echo 'Usage: ./flow  (show discovery questions or active changes)' >&2
     echo 'Usage: ./flow CHANGE [status | fix "confirmed blockers" | ready "review evidence" [security | image IMAGE.tar]]' >&2
     exit 2
 }
+
+# Read the same files the agent uses. No second project state to keep in sync.
+if [ "$#" -eq 0 ]; then
+    active=no
+    for dir in openspec/changes/*; do
+        [ -d "$dir" ] && [ ! -L "$dir" ] || continue
+        id=${dir##*/}
+        case "$id" in archive|-*|*[!a-z0-9-]*) continue ;; esac
+        active=yes
+        if [ -f "$dir/tasks.md" ]; then
+            printf 'Check progress with ./flow %s\n' "$id"
+        else
+            printf 'Finish planning %s in %s\n' "$id" "$dir"
+        fi
+    done
+    [ "$active" = no ] || exit 0
+    awk '/^## Discovery$/ { brief=1; next }
+         brief && /^## / { exit }
+         brief && NF { print; shown=1 }
+         END { if (!shown) print "No active change. Use the README and the current request." }' README.md
+    exit 0
+fi
 
 name=${1-}
 action=${2-status}
@@ -77,7 +100,7 @@ if [ -n "$next" ]; then
 fi
 if [ "$action" = status ]; then
     echo 'Review the complete change and recheck all prior findings.'
-    if [ "$rounds" -eq 2 ]; then echo 'Final verification only. Escalate unresolved blockers.'; fi
+    if [ "$rounds" -eq 2 ]; then echo 'Final verification only. Check for recurring causes and escalate unresolved blockers.'; fi
     exit 0
 fi
 if [ "$action" = fix ]; then

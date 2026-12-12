@@ -37,10 +37,31 @@ for kind in game web cli infra general; do
         cmp "$root/template/$file" "$dest/$file"
     done
     grep -Fq "# $dest" "$dest/README.md"
+    expect_exit 0 "$dest/flow"
+    [ "$(grep -c '^- ' "$tmp/output")" -eq 3 ]
+    cp "$tmp/output" "$tmp/$kind.questions"
     expect_exit 2 "$dest/check"
     grep -q 'unconfigured' "$tmp/output"
     echo "OK  $kind"
 done
+
+[ "$(for f in "$tmp"/*.questions; do tail -n 1 "$f"; done | sort -u | wc -l)" -eq 5 ]
+(
+    cd 'sample web'
+    printf '# Site\n\n## First release\n\nSave a draft locally.\n' > README.md
+    mkdir -p openspec/changes/archive/old
+    expect_exit 0 ./flow
+    grep -q 'No active change' "$tmp/output"
+    mkdir openspec/changes/save-draft openspec/changes/export
+    echo '- [ ] 1.1 Save' > openspec/changes/save-draft/tasks.md
+    before=$(git status --porcelain -uall)
+    expect_exit 0 ./flow
+    grep -Fq './flow save-draft' "$tmp/output"
+    grep -Fq 'Finish planning export' "$tmp/output"
+    [ "$(wc -l < "$tmp/output")" -eq 2 ]
+    [ "$(git status --porcelain -uall)" = "$before" ]
+)
+echo 'OK  profile questions, project brief and active work route without writes'
 
 expect_exit 2 "$root/start" unknown unused
 [ ! -e unused ]
@@ -82,7 +103,7 @@ git check-ignore -q .env.local
 if git check-ignore -q .env.example; then fail 'Example env file ignored'; fi
 sed -e 's/^    fail .Strict compile.*/    test -x .\/hello/' \
     -e 's/^    fail .Strict lint.*/    sh -n .\/hello/' \
-    -e 's/^    fail .Tests are.*/    [ "$( .\/hello )" = hello ]/' check > check.new
+    -e 's/^    fail .Tests are.*/    output=$( .\/hello ) \&\& [ "$output" = hello ]/' check > check.new
 mv check.new check
 chmod +x check
 printf '#!/bin/sh\necho hello\n' > hello
@@ -95,9 +116,11 @@ expect_exit 2 ./check
 printf '#!/bin/sh\necho goodbye\n' > hello
 chmod +x hello
 expect_exit 1 ./check
+printf '#!/bin/sh\necho hello\nexit 7\n' > hello
+expect_exit 7 ./check
 printf '#!/bin/sh\necho hello\n' > hello
 expect_exit 0 ./check
-echo 'OK  real project check rejects incorrect output and accepts the fix'
+echo 'OK  project checks catch incorrect output and failing exit status'
 
 # Drive a planned change with no network or developer-specific OpenSpec installation.
 mkdir -p "$tmp/bin"

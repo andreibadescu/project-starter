@@ -8,11 +8,21 @@ usage() {
 case "$#:${3-}" in 2:|3:--hook) ;; *) usage ;; esac
 [ -n "$2" ] || usage
 case "$1" in
-    game) proof='Play one complete loop. Check pause, restart and input responsiveness at the target frame rate.' ;;
-    web) proof='Exercise a primary user journey on narrow and wide screens. Test keyboard navigation and a failed request.' ;;
-    cli) proof='Run against a temporary fixture. Check output, exit status, invalid input and a repeat invocation.' ;;
-    infra) proof='Render or validate locally. Inspect the proposed diff, target, recovery path and behavior on a second run. Keep live apply outside ./check.' ;;
-    general) proof='Demonstrate a useful result from a clean checkout and check one realistic failure.' ;;
+    game)
+        question='Which devices and controls must the first playable loop support?'
+        proof='Play one loop. Check pause, restart and responsiveness at the target frame rate.' ;;
+    web)
+        question='Who can access the app, and which data must stay private?'
+        proof='Try the main journey on narrow and wide screens, by keyboard and after a failed request.' ;;
+    cli)
+        question='What should one invocation print, and what must it leave untouched?'
+        proof='Use a temporary fixture. Check output, exit status, invalid input and a repeat invocation.' ;;
+    infra)
+        question='Which environment is in scope, and what must survive a rollback?'
+        proof='Preview locally. Check the target, recovery and a second run. Keep live apply outside ./check.' ;;
+    general)
+        question='Where must this run, and what constraints would change the design?'
+        proof='Demonstrate a useful result from a clean checkout and check one realistic failure.' ;;
     *) usage ;;
 esac
 case "$2" in
@@ -35,14 +45,16 @@ done
 cat > "$target/README.md" <<BRIEF
 # $(basename "$target")
 
-## First outcome
+## Discovery
 
-Who is this for? State one success, one failure case and one thing to leave out.
+- Who will use this and what should they accomplish in the first version?
+- Give one example of success, one failure to handle and one thing to leave out.
+- $question
 
 ## Develop
 
-Prefer a disposable, non-root container. Document setup, how to run, the formatter
-command and any host-only steps. See [AGENTS.md](AGENTS.md) before installing tools.
+Describe the chosen environment, setup, run and format commands, and any host-only
+steps. Record conventions that the tools cannot enforce. See [AGENTS.md](AGENTS.md).
 
 ## Verify
 
@@ -75,4 +87,4 @@ if [ "${3-}" = --hook ]; then
     fi
 fi
 printf 'Created a %s project in %s\n' "$1" "$target"
-printf '%s\n' 'Open the new directory. Give your agent the first outcome and ask it to read AGENTS.md.'
+printf '%s\n' 'Open the new folder. Run ./flow for prompts or give your agent the idea directly.'
