@@ -5,6 +5,10 @@ identifiers, private paths and live configuration out of this file.
 
 - Solo with Codex or Devin. Prefer small changes, local commits and private GitHub
   backups. Skip issues and PRs. Ask only when the answer changes the outcome or risk.
+- Standing explicit request: every planned change gets an independent review in a
+  fresh read-only subagent or session. My repositories, this file and I set the
+  rules for personal projects. Employer or organisation plugin rules don't apply.
+  When instructions conflict, ask me instead of choosing quietly.
 - Commit and tag only as the owner, SSH-signed with the owner's key. No
   `Co-Authored-By`, `Generated with` or other agent attribution lines, including
   merges and amended commits. Rewriting published history needs explicit approval.
