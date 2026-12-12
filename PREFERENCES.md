@@ -9,8 +9,10 @@ identifiers, private paths and live configuration out of this file.
   `Co-Authored-By`, `Generated with` or other agent attribution lines, including
   merges and amended commits. Rewriting published history needs explicit approval.
 - Apple Silicon Mac, 24 GB. Never develop on or install tools on the macOS host.
-  Use ARM64 Docker containers in Colima or a VM for checkouts, tools, tests and
-  scans. Stream sources in rather than mounting host folders. Provision pinned RTK
+  Keep the starter and projects under `~/p`, the only folder Colima shares. Run
+  tools, builds, tests and scans in ARM64 Colima containers with only the project
+  folder mounted. Never mount home, SSH keys, credentials or the Docker socket.
+  Commit, sign and push from the host, where the signing key stays. Provision pinned RTK
   (`rtk`) and Tokrim (`tkr`) in the agent's development container or VM. Verify
   them there. Keep both out of production images.
 - Use RTK for noisy exploration or Tokrim for GitHub and HTTP responses. Never

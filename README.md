@@ -30,7 +30,8 @@ installation for this invocation. The old `--hook` flag still works.
 ## Development environment
 
 Install nothing on the host. After discovery, have the agent provision a reusable
-non-root container or VM for the chosen stack. Keep the checkout and caches there.
+non-root container or VM for the chosen stack. Keep the checkout under `~/p` on the
+host and mount only that folder. Keep toolchains and caches in the guest.
 Pin dependencies and tools, including RTK and Tokrim, in the development environment. Check
 `command -v rtk` and `command -v tkr` in the agent's shell. Use native quiet
 test options. Keep discovery filters out of checks and production images.
@@ -38,12 +39,19 @@ test options. Keep discovery filters out of checks and production images.
 The default `runner=workspace` runs directly in that guest. Set
 `STARTER_WORKSPACE=1` only in its provisioning. The marker catches mistakes.
 Isolation comes from the guest. Never set it on the host to get past a failure.
-For Docker, add these options to the development container launch from this folder.
+For Docker, add these options to the development container launch. Colima shares
+only `~/p`, so keep this starter and every project there. Replace PROJECT.
 
 ```sh
---env STARTER_WORKSPACE=1 \
---mount "type=bind,src=$PWD/PREFERENCES.md,dst=/run/project-starter/PREFERENCES.md,readonly"
+--env STARTER_WORKSPACE=1 --workdir /workspace \
+--mount "type=bind,src=$HOME/p/PROJECT,dst=/workspace" \
+--mount "type=bind,src=$HOME/p/project-starter/PREFERENCES.md,dst=/run/project-starter/PREFERENCES.md,readonly"
 ```
+
+Files written in the container stay owned by your Mac user. The mount point shows as
+root inside the guest, so add `RUN git config --system --add safe.directory /workspace`
+to the development image. Commit, sign and push from the host. The guest never gets
+SSH keys, tokens or the Docker socket.
 
 In a VM, supply that same optional file read-only at the guest path during setup.
 Keep the host home, credentials and Docker socket out. Use an isolated disposable
