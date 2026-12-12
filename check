@@ -45,10 +45,15 @@ echo 'OK  invalid profile and existing directory refused'
 cd 'sample cli'
 git check-ignore -q .env.local
 if git check-ignore -q .env.example; then fail 'Example env file ignored'; fi
-sed '/^# Replace the next/,$d' check > check.new
-printf '%s\n' '[ "$(./hello)" = hello ]' >> check.new
+sed -e 's/^    fail .Strict compile.*/    test -x .\/hello/' \
+    -e 's/^    fail .Strict lint.*/    sh -n .\/hello/' \
+    -e 's/^    fail .Tests are.*/    [ "$( .\/hello )" = hello ]/' check > check.new
 mv check.new check
 chmod +x check
+expect_exit 1 ./check
+printf '#!/bin/sh\nif\n' > hello
+chmod +x hello
+expect_exit 2 ./check
 printf '#!/bin/sh\necho goodbye\n' > hello
 chmod +x hello
 expect_exit 1 ./check
@@ -126,3 +131,98 @@ mv "$log" "$tmp/damaged-log"
 ln -s "$tmp/damaged-log" "$log"
 expect_exit 1 ./flow greet fix 'Do not follow links'
 echo 'OK  corrupt or linked history is refused'
+
+# A local stand-in verifies invocation and error propagation without a scan database.
+export SCAN_CALLS="$tmp/scans"
+cat > "$tmp/bin/trivy" <<'STUB'
+#!/bin/sh
+set -eu
+target=$1
+shift
+input='' output='' format='' detectors='' metadata='' severity='' gate=''
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --input) input=$2; shift ;;
+        --output) output=$2; shift ;;
+        --format) format=$2; shift ;;
+        --scanners) detectors=$2; shift ;;
+        --image-config-scanners) metadata=$2; shift ;;
+        --severity) severity=$2; shift ;;
+        --exit-code) gate=$2; shift ;;
+        --skip-dirs) shift ;;
+        --disable-telemetry|--offline-scan|--skip-version-check) ;;
+        -*) exit 61 ;;
+        *) input=$1 ;;
+    esac
+    shift
+done
+step="$target/${detectors:-$format}"
+echo "$step" >> "$SCAN_CALLS"
+[ "$step" != "${FAIL_SCAN:-}" ] || exit 23
+case "$target" in
+    fs) [ "$input" = . ] ;;
+    image) [ "$input" = "$IMAGE" ] ;;
+    sbom) [ -s "$input" ] ;;
+esac
+case "$step" in
+    fs/secret|image/secret) [ -z "$severity" ] ;;
+    fs/vuln,misconfig|image/vuln|sbom/vuln) [ "$severity" = HIGH,CRITICAL ] ;;
+    image/cyclonedx)
+        case "${BAD_OUTPUT:-}" in
+            empty) exit 0 ;;
+            changed) echo modified >> "$input" ;;
+        esac
+        echo '{"bomFormat":"CycloneDX","specVersion":"1.6","version":1}' > "$output"
+        exit 0 ;;
+    *) exit 62 ;;
+esac
+if [ "$step" = image/secret ]; then [ "$metadata" = secret ]; fi
+if [ "$step" = image/vuln ]; then [ "$metadata" = misconfig ]; fi
+[ "$gate" = 1 ]
+STUB
+chmod +x "$tmp/bin/trivy"
+mkdir -p "$tmp/archive"
+archive="$tmp/archive/app build.tar"
+echo 'sample bytes' > "$archive"
+export IMAGE="$archive"
+expect_exit 0 ./check
+[ ! -e "$SCAN_CALLS" ]
+expect_exit 2 ./check image
+expect_exit 2 ./check image missing.tar
+expect_exit 2 ./flow greet ready "$review" sbom old.json
+: > "$SCAN_CALLS"
+expect_exit 0 ./check security
+[ "$(cat "$SCAN_CALLS")" = "$(printf 'fs/secret\nfs/vuln,misconfig')" ]
+for step in fs/secret fs/vuln,misconfig image/secret image/vuln image/cyclonedx; do
+    export FAIL_SCAN="$step"
+    expect_exit 23 ./check image "$archive"
+done
+unset FAIL_SCAN
+export BAD_OUTPUT=empty
+expect_exit 2 ./check image "$archive"
+export BAD_OUTPUT=changed
+expect_exit 2 ./check image "$archive"
+unset BAD_OUTPUT
+[ -z "$(ls -A .artifacts)" ]
+expect_exit 0 ./check image "$archive"
+set -- .artifacts/*.cdx.json
+[ "$#" -eq 1 ] && [ -s "$1" ] || fail 'Expected exactly one SBOM'
+git check-ignore -q "$1"
+expect_exit 0 ./check sbom "$1"
+export FAIL_SCAN=sbom/vuln
+expect_exit 23 ./check sbom "$1"
+unset FAIL_SCAN
+echo 'OK  scan selection, blocker propagation, immutable input and inventory rescan'
+
+# Exercise the integrated planned-change path with an independent clean checklist.
+mkdir -p openspec/changes/ship/specs/cli
+cp "$dir/proposal.md" openspec/changes/ship/
+cp "$plan" openspec/changes/ship/
+cp "$dir/specs/cli/spec.md" openspec/changes/ship/specs/cli/
+export FAIL_SCAN=fs/secret
+expect_exit 23 ./flow ship ready "$review" security
+export FAIL_SCAN=image/vuln
+expect_exit 23 ./flow ship ready "$review" image "$archive"
+unset FAIL_SCAN
+expect_exit 0 ./flow ship ready "$review" image "$archive"
+echo 'OK  flow propagates source and container failures and accepts a clean run'

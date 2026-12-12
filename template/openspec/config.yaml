@@ -9,3 +9,4 @@ rules:
   tasks:
     - "Use Markdown checklist items beginning with - [ ] and mark verified items - [x]."
     - Order small, independently verifiable tasks by dependency. Name the check for each.
+    - Include validation of strict project checks and any required source or image scan.

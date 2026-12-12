@@ -46,7 +46,17 @@ Document deployment targets only when relevant. Keep credentials outside Git.
 
 ## Verify
 
-Wire the first meaningful automated test into \`./check\`. Until then it exits 2.
+Configure strict compilation or type checking, strict linting and tests in ./check.
+The command exits 2 until all three are configured.
+
+| When | Command |
+| --- | --- |
+| Every change | \`./check\` |
+| Dependencies, infrastructure or non-container releases | \`./check security\` |
+| Before shipping each final container archive | \`./check image /path/to/image.tar\` |
+| Reassess a saved inventory | \`./check sbom /path/to/inventory.cdx.json\` |
+
+Security modes require Trivy. Keep the generated inventory from \`.artifacts/\` with the release.
 
 $proof
 BRIEF

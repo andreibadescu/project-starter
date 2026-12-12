@@ -3,7 +3,26 @@
 Read the README and inspect `git status --short --branch`. Preserve unrelated edits.
 Follow the latest request. For questions and review-only work, report without changing
 files or recording rounds. On the first build, replace the README prompts with project
-facts and wire a real test into `./check`.
+facts and implement all three project checks in `./check`.
+
+## Quality and release rules
+
+- Commit strict compiler or type-checker settings and strict lint rules for every
+  language. Treat first-party warnings as errors. Use syntax or schema validation
+  where compilation does not apply. Pin tool versions and lock dependencies where supported.
+- Wire real commands into `strict_build`, `strict_lint` and `project_tests`. Run `./check`
+  for every change. Fix failures at their source. Never weaken a rule to pass.
+  Scope unavoidable exceptions narrowly and document the reason and review date.
+- Run `./check security` for dependency, build, container or infrastructure changes
+  and before a non-container release. Review lockfiles, secret findings and deployment
+  config. Missing tools, failed scans and unsupported targets are gaps to resolve.
+- Before shipping a container, run `./check image PATH.tar` on each target platform's
+  final single-image archive. Keep the CycloneDX SBOM with its release and record the
+  archive hash and deployed digest separately. Rescan with `./check sbom PATH.cdx.json`
+  when advisories change. Never ship an unverified rebuild.
+- Block on detected secrets and High or Critical vulnerabilities or misconfigurations.
+  Triage other findings. Never leak a secret into a report. A scan grants no permission
+  to publish, push or deploy.
 
 ## Choose the shortest useful path
 
@@ -37,7 +56,8 @@ lowercase, hyphenated change name.
    once per batch before repairing. Recheck all findings. Stop on unchanged failures
    or after two repair rounds with blockers still open. Report the needed decision.
 6. **Finish** — Only after a passing review, run `./flow NAME ready "review evidence"`.
-   Cover each recorded round by ID, e.g. `R1 invalid input rejected, R2 retry safe`.
+   Append `security` or `image PATH.tar` when the above rules apply. Default readiness
+   covers code changes only. Cover each recorded round by ID, e.g. `R1 invalid input rejected, R2 retry safe`.
    Without the OpenSpec CLI, review the Markdown manually and disclose the gap.
    Require success and no unresolved blockers before syncing specs and archiving.
    Recheck the final tree with `./check`. Report checks, gaps and open findings.

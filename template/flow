@@ -4,7 +4,7 @@ set -eu
 cd -P "$(dirname "$0")"
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 usage() {
-    echo 'Usage: ./flow CHANGE [status | fix "confirmed blockers" | ready "review evidence"]' >&2
+    echo 'Usage: ./flow CHANGE [status | fix "confirmed blockers" | ready "review evidence" [security | image IMAGE.tar]]' >&2
     exit 2
 }
 
@@ -14,10 +14,15 @@ note=${3-}
 case "$name" in ''|archive|-*|*[!a-z0-9-]*) usage ;; esac
 case "$action:$#" in
     status:1|status:2) ;;
-    fix:3|ready:3)
+    fix:3|ready:3|ready:4|ready:5)
         case "$note" in ''|[[:space:]]*|*[[:cntrl:]]*) usage ;; esac ;;
     *) usage ;;
 esac
+# A historical SBOM scan must never replace checks on this change.
+if [ "$action" = ready ]; then
+    shift 3
+    case "${1-}:$#" in :0|security:1|image:2) ;; *) usage ;; esac
+fi
 dir=openspec/changes/$name
 tasks=$dir/tasks.md
 log=$dir/review.md
@@ -99,7 +104,7 @@ for spec in "$dir"/specs/*/spec.md; do
     if has_text "$spec"; then found=yes; fi
 done
 [ "$found" = yes ] || fail 'Expected a behavior change in specs/<capability>/spec.md'
-./check
+./check "$@"
 [ "$(progress)" = "$summary" ] || fail 'Task progress changed during verification. Review again.'
 printf 'Review evidence supplied by caller — %s\n' "$note"
 echo 'Ready to archive. No files archived, committed or deployed.'
