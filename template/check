@@ -1,13 +1,23 @@
 #!/bin/sh
 set -eu
 usage() {
-    echo 'Usage: ./check [style | security | image IMAGE.tar | sbom INVENTORY.cdx.json]' >&2
+    echo 'Usage: ./check [fast | style | security | image IMAGE.tar | sbom INVENTORY.cdx.json]' >&2
     exit 2
 }
 fail() { printf '%s\n' "$*" >&2; exit 2; }
 
 # Choose workspace (inside a provisioned guest), image@sha256:... or native.
+# Use native only for a README-declared host exception such as the Unity Editor.
 runner=workspace
+
+# Archive what Git would publish: tracked and unignored files, never ignored local inputs.
+archive_sources() {
+    tarball=$1
+    shift
+    git ls-files -z --cached --others --exclude-standard -- . ':(exclude).artifacts' "$@" > "$tarball.files"
+    COPYFILE_DISABLE=1 tar -cf "$tarball" --no-recursion --null -T "$tarball.files" ||
+        fail 'Could not copy sources. Check missing tracked files and stage intended deletions.'
+}
 
 quality() (
     case "$runner" in
@@ -21,14 +31,11 @@ quality() (
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
     trap 'exit 1' HUP INT TERM
-    git ls-files -z --cached --others --exclude-standard -- . \
-        ':(exclude).artifacts' ':(exclude,glob)**/.local/**' ':(exclude)PREFERENCES.md' \
+    archive_sources "$tmp/src" ':(exclude,glob)**/.local/**' ':(exclude)PREFERENCES.md' \
         ':(exclude,glob)**/.env*' ':(exclude,glob)**/.env*/**' \
         ':(exclude,glob)**/kubeconfig' ':(exclude,glob)**/talosconfig' ':(exclude,glob)**/*.key' \
         ':(exclude,glob)**/*.tfvars' ':(exclude,glob)**/*.tfvars.json' ':(exclude,glob)**/*.tfstate*' \
-        ':(exclude,glob)**/*.pem' > "$tmp/files"
-    COPYFILE_DISABLE=1 tar -cf "$tmp/src" --no-recursion --null -T "$tmp/files" ||
-        fail 'Could not copy sources. Check missing tracked files and stage intended deletions.'
+        ':(exclude,glob)**/*.pem'
     docker run --rm -i --pull=never --network none --read-only --user 65534:65534 \
         --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --cpus 2 --memory 2g \
         --tmpfs /tmp:rw,exec,nosuid,nodev,size=1g,mode=1777 -e HOME=/tmp \
@@ -38,7 +45,7 @@ quality() (
 
 mode=${1-fast}
 case "$mode:$#" in
-    fast:0|style:1|security:1) ;;
+    fast:0|fast:1|style:1|security:1) ;;
     image:2|sbom:2)
         case "$2" in /*) file=$2 ;; *) file=$PWD/$2 ;; esac
         [ -f "$file" ] && [ -s "$file" ] || fail "Missing or empty input: $file" ;;
@@ -53,7 +60,7 @@ fi
 
 # Check only tools used by the requested mode, before starting project work.
 require() {
-    for tool do command -v "$tool" >/dev/null 2>&1 || fail "Missing $tool. Install it before running this check."; done
+    for tool do command -v "$tool" >/dev/null 2>&1 || fail "Missing $tool. Install it in the development container or VM, never on the host."; done
 }
 case "$mode" in security|image|sbom) require trivy ;; esac
 if [ "$mode" = image ]; then
@@ -100,9 +107,18 @@ fi
 quality "$mode"
 case "$mode" in style|fast) exit 0 ;; esac
 
+# Trivy ignores .gitignore, so scan a copy of what Git would publish. Ignored private
+# inputs such as .local/ and .env stay out. Lock files are tracked, so vulnerability
+# scans still see dependencies without node_modules or virtual environments.
+src=$(mktemp -d)
+trap 'rm -rf "$src"' EXIT
+trap 'exit 1' HUP INT TERM
+archive_sources "$src/sources.tar"
+mkdir "$src/tree"
+tar -xf "$src/sources.tar" -C "$src/tree"
 # Check secrets at every severity. Apply the severity threshold only to the other findings.
-scan fs --scanners secret --exit-code 1 --skip-dirs .artifacts .
-gate fs --scanners vuln,misconfig --skip-dirs .artifacts .
+scan fs --scanners secret --exit-code 1 "$src/tree"
+gate fs --scanners vuln,misconfig "$src/tree"
 [ "$mode" = image ] || exit 0
 
 # Bind the inventory to the exact archive used for the scans, never a moving tag.
@@ -122,7 +138,7 @@ umask 077
 mkdir -p .artifacts
 out=.artifacts/$hash.cdx.json
 tmp=$(mktemp .artifacts/sbom.XXXXXXXX)
-trap 'rm -f "$tmp"' EXIT
+trap 'rm -rf "$src"; rm -f "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
 scan image --input "$file" --format cyclonedx --output "$tmp"
 jq -es 'length == 1 and (.[0] | .bomFormat == "CycloneDX" and

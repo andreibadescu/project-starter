@@ -1,7 +1,8 @@
 # Personal project starter
 
-Keep this starter in a private repository. Edit [PREFERENCES.md](PREFERENCES.md)
-once to change the defaults for all linked projects. No credentials belong here.
+This starter is public. Edit [PREFERENCES.md](PREFERENCES.md) once to change the
+defaults for all linked projects. No credentials, personal identifiers or private
+paths belong here. Projects created from it stay private.
 
 ## Start
 
@@ -28,9 +29,9 @@ installation for this invocation. The old `--hook` flag still works.
 
 ## Development environment
 
-After discovery, have the agent provision a reusable non-root container or VM
-for the chosen stack. Keep the checkout and caches there. Pin dependencies and
-tools, including RTK and Tokrim, in the development environment. Check
+Install nothing on the host. After discovery, have the agent provision a reusable
+non-root container or VM for the chosen stack. Keep the checkout and caches there.
+Pin dependencies and tools, including RTK and Tokrim, in the development environment. Check
 `command -v rtk` and `command -v tkr` in the agent's shell. Use native quiet
 test options. Keep discovery filters out of checks and production images.
 
@@ -47,6 +48,18 @@ For Docker, add these options to the development container launch from this fold
 In a VM, supply that same optional file read-only at the guest path during setup.
 Keep the host home, credentials and Docker socket out. Use an isolated disposable
 VM for untrusted tools or privileged work. Test releases in a fresh environment.
+The only host exception is a README-declared `runner=native`, such as the Unity Editor.
+
+Run this starter's own `./check` the same way, never on the host. It needs sh, Git,
+jq and GNU tar but no network. Build the image once, then stream a clean copy in:
+
+```sh
+printf '%s\n' 'FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf' \
+  'RUN apk add --no-cache git jq tar' | docker build -q -t project-starter-check -
+git archive HEAD | docker run --rm -i --network none --read-only --user 65534:65534 \
+  --cap-drop ALL --tmpfs /tmp:rw,exec,size=512m -e HOME=/tmp project-starter-check \
+  sh -c 'mkdir /tmp/s && cd /tmp/s && tar -x && ./check'
+```
 
 ## Preferences, backup and restore
 
@@ -55,8 +68,9 @@ Its [working agreement](template/AGENTS.md) tells the agent to read the profile
 when available. Remote agents without access to the starter use the project's
 tracked instructions. Reconnect trusted clones with the command below.
 
-- **Back up the starter.** Commit changes to PREFERENCES.md here. Push this
-  repository to a private GitHub origin, separately from the projects it creates.
+- **Back up the starter.** Commit changes to PREFERENCES.md here and push to its
+  public GitHub origin, separately from the projects it creates. Review every
+  PREFERENCES.md change as published content.
 - **Back up each project.** Check staged content and outgoing history for secrets,
   author details and private paths. Verify the exact push URL, GitHub owner and
   private visibility. Keep deployment branches watched by Flux separate.
@@ -67,7 +81,7 @@ tracked instructions. Reconnect trusted clones with the command below.
   local state and databases separately.
 
 If you unpacked a ZIP, initialize the starter folder once with `git init -b main`.
-Stage `git add .gitignore README.md PREFERENCES.md start check template`, inspect
+Stage `git add .gitignore README.md PREFERENCES.md VERSION start check template`, inspect
 `git diff --cached` and commit. Skip initialization in an existing Git checkout.
 
 For a new private backup with GitHub CLI, run these from the repo being backed up.
@@ -91,8 +105,9 @@ content and test a fresh clone. Never publish this starter archive as the projec
 - For disposable checks from a trusted Docker client, set `runner` in
   [check](template/check) to a preloaded `name@sha256:digest` with sh, tar,
   toolchain and locked dependencies. This streams a disposable offline copy
-  without mounts. Git and scanners run on the caller. For Unity Editor and MCP,
-  document the explicit `runner=native` exception.
+  without mounts. Git runs on the caller. Run `security`, `image` and `sbom` modes
+  in the guest, where Trivy and jq are provisioned, never on the host. For Unity
+  Editor and MCP, document the explicit `runner=native` exception.
 - Fill the three required commands in [quality](template/quality) after choosing the
   stack. Checks fail until configured. Document setup and a working example.
 - Keep Unity at the repo root or in `Game/`. Adjust ignore paths before importing a

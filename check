@@ -36,6 +36,7 @@ done
 expect_exit 0 "$root/start" web --help
 cmp "$tmp/help" "$tmp/output"
 for word in game web cli infra general --link --no-hook; do grep -Fq -e "$word" "$tmp/help"; done
+grep -Eqx '[0-9]+[.][0-9]+[.][0-9]+' "$root/VERSION" || fail 'VERSION must be MAJOR.MINOR.PATCH'
 expect_exit 2 "$root/start" cli --no-hook
 expect_exit 2 "$root/start" cli unexpected --oops
 [ ! -e ./--help ] && [ ! -e ./--no-hook ] && [ ! -e unexpected ] || fail 'Option created a directory'
@@ -237,6 +238,8 @@ printf '#!/bin/sh\necho hello\nexit 7\n' > hello
 expect_exit 7 ./check
 printf '#!/bin/sh\necho hello\n' > hello
 expect_exit 0 ./check
+expect_exit 0 ./check fast
+expect_exit 2 ./check fast extra
 echo 'OK  project checks catch incorrect output and failing exit status'
 
 # Drive a planned change with no network or developer-specific OpenSpec installation.
@@ -518,7 +521,6 @@ while [ "$#" -gt 0 ]; do
         --image-config-scanners) metadata=$2; shift ;;
         --severity) severity=$2; shift ;;
         --exit-code) gate=$2; shift ;;
-        --skip-dirs) shift ;;
         --disable-telemetry|--offline-scan|--skip-version-check) ;;
         -*) exit 61 ;;
         *) input=$1 ;;
@@ -529,7 +531,11 @@ step="$target/${detectors:-$format}"
 echo "$step" >> "$SCAN_CALLS"
 [ "$step" != "${FAIL_SCAN:-}" ] || exit 23
 case "$target" in
-    fs) [ "$input" = . ] ;;
+    fs)
+        [ "$input" != . ] && [ -f "$input/quality" ] && [ -f "$input/hello" ] || exit 63
+        for path in .git .local .env .artifacts; do [ ! -e "$input/$path" ] || exit 64; done
+        [ -z "${EXPECT_SCANNED:-}" ] || [ -f "$input/$EXPECT_SCANNED" ] || exit 65
+        echo "$input" > "$HOME/fs.input" ;;
     image) [ "$input" = "$IMAGE" ] ;;
     sbom) [ -s "$input" ] ;;
 esac
@@ -585,9 +591,17 @@ expect_exit 2 ./check image
 expect_exit 2 ./check image missing.tar
 expect_exit 2 ./flow greet ready "$review" sbom old.json
 expect_exit 2 ./flow greet ready "$review" style
+# Trivy ignores .gitignore. Private inputs must stay out while unignored drafts are scanned.
+mkdir .local
+echo 'private talos fixture' > .local/talosconfig
+echo 'TOKEN=fixture' > .env
+echo draft > 'draft notes.txt'
 : > "$SCAN_CALLS"
-expect_exit 0 ./check security
+expect_exit 0 env EXPECT_SCANNED='draft notes.txt' ./check security
 [ "$(cat "$SCAN_CALLS")" = "$(printf 'fs/secret\nfs/vuln,misconfig')" ]
+[ ! -e "$(cat "$tmp/fs.input")" ] || fail 'Left a scan copy behind'
+expect_exit 0 env EXPECT_SCANNED=.env.example ./check security
+rm -r .local .env 'draft notes.txt'
 for step in fs/secret fs/vuln,misconfig image/secret image/vuln image/cyclonedx; do
     export FAIL_SCAN="$step"
     expect_exit 23 ./check image "$archive"
@@ -602,6 +616,7 @@ expect_exit 2 ./check image "$archive"
 unset BAD_OUTPUT
 [ -z "$(ls -A .artifacts)" ]
 expect_exit 0 ./check image "$archive"
+[ ! -e "$(cat "$tmp/fs.input")" ] || fail 'Left a scan copy behind'
 set -- .artifacts/*.cdx.json
 [ "$#" -eq 1 ] && [ -s "$1" ] || fail 'Expected exactly one SBOM'
 git check-ignore -q "$1"

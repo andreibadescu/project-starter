@@ -9,7 +9,8 @@ or commit it. Defaults grant no permissions.
 
 ## Work
 
-- Develop inside the configured container or VM. Never fall back to the host.
+- Develop and install tools only inside the configured container or VM. Never fall
+  back to the host. The sole exception is a `runner=native` the README declares.
   Keep secrets out of Git and logs. Inspect staged files and ignore rules.
 - Follow project patterns. Reproduce bugs and test the fix. Search narrowly,
   run focused tests while iterating and inspect original failures. Stop repeating
