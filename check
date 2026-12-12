@@ -19,6 +19,12 @@ expect_exit() {
 }
 
 cd "$tmp"
+# Keep commit tests independent of the developer's signing, hooks and templates.
+mkdir empty
+export GIT_CONFIG_NOSYSTEM=1 HOME="$tmp" XDG_CONFIG_HOME="$tmp" GIT_TEMPLATE_DIR="$tmp/empty"
+unset GIT_CONFIG_GLOBAL GIT_CONFIG_COUNT
+export GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.invalid
+export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.invalid
 for kind in game web cli infra general; do
     dest="sample $kind"
     "$root/start" "$kind" "$dest" >/dev/null
@@ -26,7 +32,8 @@ for kind in game web cli infra general; do
     [ -z "$(git -C "$dest" remote)" ]
     [ -x "$dest/check" ]
     [ ! -e "$dest/start" ]
-    for file in AGENTS.md .gitignore check flow openspec/config.yaml .agents/skills/resume-work/SKILL.md .agents/skills/adversarial-review/SKILL.md; do
+    [ ! -e "$dest/.git/hooks/pre-commit" ]
+    for file in AGENTS.md .gitignore .editorconfig check flow openspec/config.yaml .agents/skills/resume-work/SKILL.md .agents/skills/adversarial-review/SKILL.md; do
         cmp "$root/template/$file" "$dest/$file"
     done
     grep -Fq "# $dest" "$dest/README.md"
@@ -42,6 +49,34 @@ expect_exit 1 "$root/start" web 'sample game'
 grep -qx 'preserve me' 'sample game/README.md'
 echo 'OK  invalid profile and existing directory refused'
 
+expect_exit 2 "$root/start" web typo --hooks
+expect_exit 0 "$root/start" web 'hook test' --hook
+(
+    cd 'hook test'
+    [ -x .git/hooks/pre-commit ]
+    printf 'bad  \n' > note
+    git add note
+    echo clean > note
+    expect_exit 1 git commit -qm rejected
+    grep -q 'trailing whitespace' "$tmp/output"
+    git add note
+    printf 'unstaged  \n' > note
+    git commit -qm accepted
+    [ "$(git show HEAD:note)" = clean ]
+    [ "$(cat note)" = 'unstaged  ' ]
+    printf '<<<<<<< local\n' > note
+    git add note
+    expect_exit 1 git commit -qm conflict
+)
+mkdir -p custom/hooks
+echo 'original' > custom/hooks/pre-commit
+GIT_TEMPLATE_DIR="$tmp/custom" "$root/start" web existing --hook >"$tmp/output" 2>&1
+grep -qx original existing/.git/hooks/pre-commit
+git config --file "$tmp/custom/.gitconfig" core.hooksPath "$tmp/custom/hooks"
+HOME="$tmp/custom" "$root/start" web configured --hook >"$tmp/output" 2>&1
+[ ! -e configured/.git/hooks/pre-commit ]
+echo 'OK  opt-in hook checks staged content only and preserves existing hooks'
+
 cd 'sample cli'
 git check-ignore -q .env.local
 if git check-ignore -q .env.example; then fail 'Example env file ignored'; fi
@@ -50,9 +85,12 @@ sed -e 's/^    fail .Strict compile.*/    test -x .\/hello/' \
     -e 's/^    fail .Tests are.*/    [ "$( .\/hello )" = hello ]/' check > check.new
 mv check.new check
 chmod +x check
+printf '#!/bin/sh\necho hello\n' > hello
+expect_exit 0 ./check style
 expect_exit 1 ./check
 printf '#!/bin/sh\nif\n' > hello
 chmod +x hello
+expect_exit 2 ./check style
 expect_exit 2 ./check
 printf '#!/bin/sh\necho goodbye\n' > hello
 chmod +x hello
@@ -190,6 +228,7 @@ expect_exit 0 ./check
 expect_exit 2 ./check image
 expect_exit 2 ./check image missing.tar
 expect_exit 2 ./flow greet ready "$review" sbom old.json
+expect_exit 2 ./flow greet ready "$review" style
 : > "$SCAN_CALLS"
 expect_exit 0 ./check security
 [ "$(cat "$SCAN_CALLS")" = "$(printf 'fs/secret\nfs/vuln,misconfig')" ]

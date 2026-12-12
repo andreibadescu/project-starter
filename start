@@ -2,10 +2,11 @@
 # Create a new, empty-history Git project. Never merge into an existing path.
 set -eu
 usage() {
-    echo 'Usage: ./start {game|web|cli|infra|general} NEW_DIRECTORY' >&2
+    echo 'Usage: ./start {game|web|cli|infra|general} NEW_DIRECTORY [--hook]' >&2
     exit 2
 }
-[ "$#" -eq 2 ] && [ -n "$2" ] || usage
+case "$#:${3-}" in 2:|3:--hook) ;; *) usage ;; esac
+[ -n "$2" ] || usage
 case "$1" in
     game) proof='Play one complete loop. Check pause, restart and input responsiveness at the target frame rate.' ;;
     web) proof='Exercise a primary user journey on narrow and wide screens. Test keyboard navigation and a failed request.' ;;
@@ -23,7 +24,7 @@ cd -P "$(dirname "$0")/template"
 command -v git >/dev/null 2>&1 || { echo 'Git is required.' >&2; exit 1; }
 mkdir "$target"
 mkdir -p "$target/openspec" "$target/.agents/skills"
-cp AGENTS.md .gitignore check flow "$target/"
+cp AGENTS.md .gitignore .editorconfig check flow "$target/"
 chmod +x "$target/check" "$target/flow"
 cp openspec/config.yaml "$target/openspec/"
 for skill in adversarial-review resume-work; do
@@ -36,31 +37,42 @@ cat > "$target/README.md" <<BRIEF
 
 ## First outcome
 
-Who is this for? What should they accomplish in the first working version?
-Name one observable success, one failure case and one thing to leave out.
+Who is this for? State one success, one failure case and one thing to leave out.
 
-## Run locally
+## Develop
 
-Replace this section with the prerequisites and the shortest working example.
-Document deployment targets only when relevant. Keep credentials outside Git.
+Prefer a disposable, non-root container. Document setup, how to run, the formatter
+command and any host-only steps. See [AGENTS.md](AGENTS.md) before installing tools.
 
 ## Verify
 
-Configure strict compilation or type checking, strict linting and tests in ./check.
-The command exits 2 until all three are configured.
+Configure formatting and lint, strict build and tests in ./check.
 
 | When | Command |
 | --- | --- |
+| Formatting and lint only | \`./check style\` |
 | Every change | \`./check\` |
 | Dependencies, infrastructure or non-container releases | \`./check security\` |
-| Before shipping each final container archive | \`./check image /path/to/image.tar\` |
+| Each final container archive | \`./check image /path/to/image.tar\` |
 | Reassess a saved inventory | \`./check sbom /path/to/inventory.cdx.json\` |
 
-Security modes require Trivy. Keep the generated inventory from \`.artifacts/\` with the release.
+Security modes require Trivy. Keep the inventory from .artifacts/ with the release.
 
 $proof
 BRIEF
 
 git init -q -b main "$target"
+if [ "${3-}" = --hook ]; then
+    hooks=$target/.git/hooks
+    if git -C "$target" config --get core.hooksPath >/dev/null ||
+       [ -L "$hooks" ] || [ -e "$hooks/pre-commit" ] || [ -L "$hooks/pre-commit" ]; then
+        echo 'Existing hook setup preserved. No hook installed.' >&2
+    else
+        mkdir -p "$hooks"
+        (set -C; printf '%s\n' '#!/bin/sh' 'exec git diff --cached --check --no-ext-diff --no-textconv' > "$hooks/pre-commit")
+        chmod +x "$hooks/pre-commit"
+        echo 'Enabled Git whitespace and conflict checks for staged changes in this clone.'
+    fi
+fi
 printf 'Created a %s project in %s\n' "$1" "$target"
 printf '%s\n' 'Open the new directory. Give your agent the first outcome and ask it to read AGENTS.md.'
