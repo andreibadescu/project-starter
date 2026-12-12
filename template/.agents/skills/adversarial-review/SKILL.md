@@ -35,7 +35,9 @@ Separate demonstrated failures from untested risks. Skip personal style preferen
 ## Close the loop
 
 For a review-only request, return findings and stop. During implementation, reproduce
-each blocker or refute it with evidence. The developer repairs confirmed defects and adds
+each blocker or refute it with evidence. For planned work the coordinator records one
+`./flow NAME fix "findings"` per confirmed batch after the initial checklist is complete.
+The developer repairs confirmed defects and adds
 a regression check when practical. Re-run affected checks and review the fix against the
 original failure and adjacent behavior. Keep the original ID. Recheck the complete change
 if the fix alters scope or design.

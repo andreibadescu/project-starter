@@ -1,0 +1,105 @@
+#!/bin/sh
+# One local writer per change. The agent owns judgments, this script owns the gates.
+set -eu
+cd -P "$(dirname "$0")"
+fail() { printf '%s\n' "$*" >&2; exit 1; }
+usage() {
+    echo 'Usage: ./flow CHANGE [status | fix "confirmed blockers" | ready "review evidence"]' >&2
+    exit 2
+}
+
+name=${1-}
+action=${2-status}
+note=${3-}
+case "$name" in ''|archive|-*|*[!a-z0-9-]*) usage ;; esac
+case "$action:$#" in
+    status:1|status:2) ;;
+    fix:3|ready:3)
+        case "$note" in ''|[[:space:]]*|*[[:cntrl:]]*) usage ;; esac ;;
+    *) usage ;;
+esac
+dir=openspec/changes/$name
+tasks=$dir/tasks.md
+log=$dir/review.md
+for path in openspec openspec/changes "$dir" "$tasks" "$log"; do
+    [ ! -L "$path" ] || fail "Refusing symbolic link at $path"
+done
+[ -f "$tasks" ] || fail "No active plan at $tasks"
+
+# Count checklist items outside fenced examples. Reject ambiguous task syntax.
+progress() {
+    awk '
+        /^[[:space:]]*(```|~~~)/ {
+            mark = index($0, "```") ? "`" : "~"
+            if (!fence) fence = mark
+            else if (mark == fence) fence = ""
+            next
+        }
+        fence { next }
+        /^[[:space:]]*[-*+][[:space:]]+\[[^]]+\]\(/ { next }
+        /^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]*\[/ {
+            if ($0 !~ /^[[:space:]]*-[[:space:]]+\[[ xX]\][[:space:]]+[^[:space:]]/) bad = 1
+            total++
+            if ($0 ~ /^[[:space:]]*-[[:space:]]+\[ \]/) {
+                if (!first) first = $0
+                pending++
+            }
+        }
+        END {
+            if (bad || fence || !total) exit 1
+            print total - pending "/" total
+            if (pending) print first
+        }
+    ' "$tasks" || fail "Use - [ ] task or - [x] task in $tasks and close all code fences."
+}
+
+summary=$(progress)
+rounds=0
+if [ -e "$log" ]; then
+    [ -f "$log" ] || fail "Expected a file at $log"
+    rounds=$(awk '{
+        if ($0 !~ /^- R[12] — [^[:space:]]/ || $2 != ("R" NR)) exit 1
+    } END { if (!NR) exit 1; print NR }' "$log") || fail "Check the round history in $log"
+fi
+
+printf '%s • %s tasks complete • %s/2 fix rounds used\n' "$name" "$(printf '%s\n' "$summary" | head -n 1)" "$rounds"
+if [ "$rounds" -gt 0 ]; then cat "$log"; fi
+next=$(printf '%s\n' "$summary" | sed -n '2p')
+if [ -n "$next" ]; then
+    printf 'First open task %s\n' "$next"
+    [ "$action" = status ] && exit 0
+    fail 'Finish the open work before final review.'
+fi
+if [ "$action" = status ]; then
+    echo 'Review the complete change and recheck all prior findings.'
+    if [ "$rounds" -eq 2 ]; then echo 'Final verification only. Escalate unresolved blockers.'; fi
+    exit 0
+fi
+if [ "$action" = fix ]; then
+    [ "$rounds" -lt 2 ] || fail 'Fix limit reached. Escalate unresolved blockers.'
+    if [ "$rounds" -gt 0 ] && grep -Fqx -e "- R1 — $note" "$log"; then
+        fail 'Already recorded. Resume the round or escalate if the failure is unchanged.'
+    fi
+    round=R$((rounds + 1))
+    printf '%s\n' "- $round — $note" >> "$log"
+    echo "$round recorded in $log. Repair, retest and review again."
+    exit 0
+fi
+
+# Readiness is a current observation. Never reuse an earlier green result.
+for round in 1 2; do
+    [ "$round" -le "$rounds" ] || break
+    printf '%s\n' "$note" | grep -Eq "(^|[^[:alnum:]])R$round([^[:alnum:]]|$)" ||
+        fail "Include the recheck evidence for R$round in your review note."
+done
+has_text() { [ -f "$1" ] && grep -q '[^[:space:]]' "$1"; }
+has_text "$dir/proposal.md" || fail 'Missing or empty proposal.md'
+found=no
+for spec in "$dir"/specs/*/spec.md; do
+    if has_text "$spec"; then found=yes; fi
+done
+[ "$found" = yes ] || fail 'Expected a behavior change in specs/<capability>/spec.md'
+./check
+[ "$(progress)" = "$summary" ] || fail 'Task progress changed during verification. Review again.'
+printf 'Review evidence supplied by caller — %s\n' "$note"
+echo 'Ready to archive. No files archived, committed or deployed.'

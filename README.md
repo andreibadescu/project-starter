@@ -13,7 +13,7 @@ From this directory on macOS or Linux with Git 2.28+ and a POSIX shell, run
 cd ../bundle-size
 ```
 
-The parent directory must exist. The destination must be new. The starter creates seven
+The parent directory must exist. The destination must be new. The starter creates eight
 files and initializes Git on `main`, with no commits, remotes, hooks or dependency installs.
 Use `game`, `web`, `cli`, `infra` or `general`. The type only changes the first verification
 exercise in the README. A game with a web UI can use either one.
@@ -38,8 +38,48 @@ the same workflow. Point it to `AGENTS.md` explicitly if needed.
 | [openspec/config.yaml](template/openspec/config.yaml) | Keep one change, one plan and a check for each task. |
 | [resume-work](template/.agents/skills/resume-work/SKILL.md) | Recover from a short checkpoint and current evidence after a handoff. |
 | [adversarial-review](template/.agents/skills/adversarial-review/SKILL.md) | Challenge a risky plan or change. Stop after two fix rounds and a final recheck. |
+| [flow](template/flow) | Show task progress, record repair rounds and check readiness to archive. |
 | [check](template/check) | Run local Git checks and the project's real tests. |
 | [.gitignore](template/.gitignore) | Exclude common local settings and state. Extend it for your stack. |
+
+## How the hybrid workflow works
+
+The agent chooses the path, writes the plan, tests behavior and judges review findings.
+The local [flow command](template/flow) reads the plan and checks the mechanical conditions.
+Small fixes skip it. There is no background process or model API to configure.
+
+For a planned change named `bundle-size`, the agent runs these commands from the new project.
+Use the actual change name and evidence.
+
+```sh
+./flow bundle-size
+```
+
+This shows the first unchecked task in `openspec/changes/bundle-size/tasks.md` and any
+recorded findings. Work in dependency order. Use `- [ ]` and `- [x]` for tasks.
+Once all items are checked, review the implementation against the original scenarios.
+
+**If the review finds blockers**, record one batch before repairing it.
+
+```sh
+./flow bundle-size fix "A missing second file prints a partial total"
+```
+
+This creates `review.md` beside the plan. Include it in the next local commit. After a
+handoff, resume the recorded round without opening another. Reproduce the issue, repair
+it, add a regression test and review again. Two rounds are available per change. A repeated
+failure with no progress calls for an owner decision. A clean first review uses zero rounds.
+
+**After the reviewer passes the change**, give the command the observed evidence.
+
+```sh
+./flow bundle-size ready "R1 missing file exits nonzero with empty stdout, valid files sum to 5"
+```
+
+Mention each recorded round (`R1`, `R2`) if present. The command checks for the proposal,
+a behavior spec, completed tasks and those references, then runs `./check` again. It can
+check that evidence was supplied. The reviewer must decide whether it proves the claim.
+Success applies to the current run only. The command never commits, archives or deploys.
 
 ## Keep the loop small
 

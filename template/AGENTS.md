@@ -1,46 +1,51 @@
 # Working agreement
 
-Read the project README, inspect `git status --short --branch` and identify the starting
-commit if one exists. Preserve unrelated edits. Follow the user's latest scope. For a
-question or review, give the answer without implementing changes. On the first build,
-turn the README prompts into project facts and wire a real test into `./check`.
+Read the README and inspect `git status --short --branch`. Preserve unrelated edits.
+Follow the latest request. For questions and review-only work, report without changing
+files or recording rounds. On the first build, replace the README prompts with project
+facts and wire a real test into `./check`.
 
 ## Choose the shortest useful path
 
-- **Direct** — For a local fix that preserves intended behavior, reproduce the problem,
-  fix it, test it and inspect the diff. No planning files required.
-- **Planned** — For new behavior, a changed contract, multiple dependent steps or material
-  risk, use one OpenSpec change. Reuse an existing change when it covers the request.
-- **High impact** — For permissions, sensitive data, migrations or live systems, use the
-  planned path and review failure modes and recovery before implementation. Confirm the
-  target and authorization before any irreversible action, deployment or push. A GitOps
-  push can deploy.
+- **Direct** — For a small fix that preserves intended behavior, reproduce, repair, test
+  and inspect the diff. Skip the planning files and `./flow`.
+- **Planned** — For new behavior, contract changes, dependent tasks or material risk,
+  use one OpenSpec change. Reuse an active change when it covers the request.
+- **High impact** — For permissions, sensitive data, migrations or live systems, also
+  review failure modes, permissions and recovery before implementation. Confirm the
+  target and authorization before irreversible work, deployment or a push.
 
-## Work through a planned change
+## Run one planned change
 
-1. **Product** — Establish the outcome, non-goals and a testable example. Resolve material
-   ambiguity with the owner. Proceed on reversible assumptions and state them.
-2. **Architect and Planner** — Under `openspec/changes/<change>/`, write `proposal.md`,
-   behavior changes in `specs/<capability>/spec.md` and one ordered checklist in `tasks.md`.
-   Use `design.md` for significant tradeoffs. Check each scenario has a task and a test.
-   Use OpenSpec if available, otherwise edit the same Markdown directly. Record the base
-   commit in the plan so a fresh reviewer can find the full diff.
-3. **Developer and QA** — Take the next unblocked task. Choose local implementation details,
-   test the observable result and tick the task only with evidence. Update affected docs.
-   Continue within scope. Revise the plan when evidence invalidates it.
-4. **Reviewer** — Check requirements and the complete diff. For consequential changes or
-   explicit reviews, follow [adversarial review](.agents/skills/adversarial-review/SKILL.md).
-   Use a specialist perspective only when relevant.
-5. **Finish** — Run `./check` and any necessary manual exercise. Keep the change open if a
-   required check or blocker remains. Once verified, sync behavior into `openspec/specs/`,
-   archive the change and recheck the final tree. Report checks, gaps and open findings.
+The current agent acts as **Orchestrator**. Bring in a specialist perspective only when
+the change needs it. Keep one writer per change. In commands, replace NAME with the
+lowercase, hyphenated change name.
 
-Use local Git checkpoints for coherent work. Stage only the intended files. No PR or
-issue is required. Never push, publish or deploy as a side effect of finishing a task.
+1. **Product** — Establish the outcome, non-goals and a testable example. Research
+   unfamiliar constraints. Resolve consequential ambiguity with the owner.
+2. **Architect** — In `openspec/changes/NAME/`, capture the why in `proposal.md` and
+   the behavior in `specs/<capability>/spec.md`. Use `design.md` for significant
+   tradeoffs. Use OpenSpec if available, otherwise edit the same Markdown directly.
+3. **Planner** — Write one dependency-ordered `tasks.md` with `- [ ]` items. Give each
+   scenario a task and a check. Record the base commit if one exists.
+4. **Developer and QA** — Run `./flow NAME`. Take the first unblocked task, implement
+   it, test the observable result and tick `- [x]` with evidence. Update affected docs.
+   Continue within scope. Reopen stale tasks and revise an invalid plan.
+5. **Reviewer** — Check requirements, the whole diff and manual scenarios. Use
+   [adversarial review](.agents/skills/adversarial-review/SKILL.md) for consequential
+   changes. For confirmed blockers after implementation, run `./flow NAME fix "findings"`
+   once per batch before repairing. Recheck all findings. Stop on unchanged failures
+   or after two repair rounds with blockers still open. Report the needed decision.
+6. **Finish** — Only after a passing review, run `./flow NAME ready "review evidence"`.
+   Cover each recorded round by ID, e.g. `R1 invalid input rejected, R2 retry safe`.
+   Without the OpenSpec CLI, review the Markdown manually and disclose the gap.
+   Require success and no unresolved blockers before syncing specs and archiving.
+   Recheck the final tree with `./check`. Report checks, gaps and open findings.
 
-## Keep context small
+## Hand off cleanly
 
-Read only the relevant spec, code and tests. At task boundaries during unfinished work,
-before handoff and after compaction, use [resume work](.agents/skills/resume-work/SKILL.md).
-Trust the current tree and fresh checks over summaries. Keep secrets and private machine
-details out of the repository.
+At unfinished task boundaries, before handoff and after compaction, use
+[resume work](.agents/skills/resume-work/SKILL.md). Re-read `./flow NAME` output.
+Use local Git checkpoints for coherent work. Stage only intended files, including
+`review.md` when created. Keep secrets out of Git. No PR or issue is required.
+Never push, publish or deploy as a side effect of completion.

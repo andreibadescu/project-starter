@@ -14,7 +14,7 @@ For an interrupted direct fix, put the same short note in the handoff message in
 - Goal and scope, with a pointer to the acceptance scenario.
 - Base commit before work, current worktree or branch, and paths with unfinished edits.
 - Last observed check and result. Name anything untested.
-- Open decision or blocker, review findings and fix rounds used out of two.
+- Open decision or blocker and the next finding to recheck. Leave the round count in `review.md`.
 - Next concrete action, including a command if useful.
 
 Keep secrets, logs and chat history out. A different checkout sees only transferred work.
@@ -31,5 +31,6 @@ changes. A checkpoint grants no permission to push, publish or deploy.
 3. Recheck the last boundary with the smallest meaningful test. Reopen stale checkboxes.
    If a supposedly pending task already works, verify and mark it instead of repeating it.
    Confirm the actual state before retrying any interrupted operation with side effects.
-4. Resume the next eligible task within the original scope. Preserve the review count.
+4. For a planned change, run `./flow NAME` to recover the recorded rounds and first open task.
+   Resume a recorded repair without counting it again. Stay within the original scope.
    Remove the temporary note when resolved. Keep durable decisions in the design or README.

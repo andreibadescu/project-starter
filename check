@@ -26,7 +26,7 @@ for kind in game web cli infra general; do
     [ -z "$(git -C "$dest" remote)" ]
     [ -x "$dest/check" ]
     [ ! -e "$dest/start" ]
-    for file in AGENTS.md .gitignore check openspec/config.yaml .agents/skills/resume-work/SKILL.md .agents/skills/adversarial-review/SKILL.md; do
+    for file in AGENTS.md .gitignore check flow openspec/config.yaml .agents/skills/resume-work/SKILL.md .agents/skills/adversarial-review/SKILL.md; do
         cmp "$root/template/$file" "$dest/$file"
     done
     grep -Fq "# $dest" "$dest/README.md"
@@ -55,3 +55,74 @@ expect_exit 1 ./check
 printf '#!/bin/sh\necho hello\n' > hello
 expect_exit 0 ./check
 echo 'OK  real project check rejects incorrect output and accepts the fix'
+
+# Drive a planned change with no network or developer-specific OpenSpec installation.
+mkdir -p "$tmp/bin"
+export PATH="$tmp/bin:$PATH"
+cat > "$tmp/bin/openspec" <<'STUB'
+#!/bin/sh
+[ "$*" = "validate --all --strict" ] && [ "$OPENSPEC_TELEMETRY" = 0 ] || exit 70
+exit "${SPEC_RESULT:-0}"
+STUB
+chmod +x "$tmp/bin/openspec"
+dir=openspec/changes/greet
+plan=$dir/tasks.md
+log=$dir/review.md
+mkdir -p "$dir/specs/cli"
+expect_exit 2 ./flow ../greet
+expect_exit 2 ./flow archive fix bad
+expect_exit 1 ./flow missing
+expect_exit 1 ./flow greet
+echo '## Tasks' > "$plan"
+expect_exit 1 ./flow greet ready 'checked'
+printf '%s\n' '- [x] good' '1. [ ] unfinished' > "$plan"
+expect_exit 1 ./flow greet ready 'checked'
+printf '%s\n' '~~~' '- [x] sample task' '~~~' '- [X] 1.1 Print greeting' '  - [ ] 1.2 Verify output' \
+    '## Resume' '- [Acceptance scenario](specs/cli/spec.md)' > "$plan"
+expect_exit 0 ./flow greet
+grep -Fq '1/2 tasks complete' "$tmp/output"
+grep -Fq '1.2 Verify output' "$tmp/output"
+expect_exit 1 ./flow greet fix 'Premature'
+expect_exit 1 ./flow greet ready 'Premature'
+[ ! -e "$log" ]
+echo 'OK  inactive, ambiguous and unfinished plans cannot pass'
+
+printf '%s\n' '- [x] 1.1 Print greeting' '- [x] 1.2 Verify output' > "$plan"
+review='Tested the first greeting and a repeat invocation'
+expect_exit 2 ./flow greet ready ' '
+expect_exit 1 ./flow greet ready "$review"
+echo 'Print a greeting.' > "$dir/proposal.md"
+expect_exit 1 ./flow greet ready "$review"
+echo '  ' > "$dir/specs/cli/spec.md"
+expect_exit 1 ./flow greet ready "$review"
+echo 'The CLI prints hello.' > "$dir/specs/cli/spec.md"
+expect_exit 0 ./flow greet ready "$review"
+grep -Fq 'Ready to archive' "$tmp/output"
+[ ! -e "$log" ]
+export SPEC_RESULT=9
+expect_exit 9 ./flow greet ready "$review"
+unset SPEC_RESULT
+printf '#!/bin/sh\necho wrong\n' > hello
+expect_exit 1 ./flow greet ready "$review"
+printf '#!/bin/sh\necho hello\n' > hello
+echo 'OK  fresh project and OpenSpec command failures override previous success'
+
+expect_exit 0 ./flow greet fix 'Unexpected output for empty input'
+expect_exit 1 ./flow greet fix 'Unexpected output for empty input'
+expect_exit 1 ./flow greet ready 'R10 passed'
+expect_exit 0 ./flow greet status
+grep -q '1/2 fix rounds used' "$tmp/output"
+expect_exit 0 ./flow greet fix 'Extra newline on repeat'
+expect_exit 1 ./flow greet fix 'Third attempt'
+expect_exit 1 ./flow greet ready 'R1 empty input verified'
+[ "$(wc -l < "$log")" -eq 2 ]
+expect_exit 0 ./flow greet ready 'R1 empty input verified, R2 repeat output matches'
+[ -f "$plan" ] && [ ! -e openspec/changes/archive ]
+if git rev-parse --verify HEAD >/dev/null 2>&1; then fail 'Unexpected commit'; fi
+echo 'OK  two repair rounds, evidence per round and no automatic commit or archive'
+echo 'unrecognized state' >> "$log"
+expect_exit 1 ./flow greet ready 'R1 and R2 checked'
+mv "$log" "$tmp/damaged-log"
+ln -s "$tmp/damaged-log" "$log"
+expect_exit 1 ./flow greet fix 'Do not follow links'
+echo 'OK  corrupt or linked history is refused'

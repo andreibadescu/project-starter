@@ -7,4 +7,5 @@ rules:
   design:
     - Record consequential choices and tradeoffs. Cover recovery if state can be lost.
   tasks:
+    - "Use Markdown checklist items beginning with - [ ] and mark verified items - [x]."
     - Order small, independently verifiable tasks by dependency. Name the check for each.

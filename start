@@ -23,8 +23,8 @@ cd -P "$(dirname "$0")/template"
 command -v git >/dev/null 2>&1 || { echo 'Git is required.' >&2; exit 1; }
 mkdir "$target"
 mkdir -p "$target/openspec" "$target/.agents/skills"
-cp AGENTS.md .gitignore check "$target/"
-chmod +x "$target/check"
+cp AGENTS.md .gitignore check flow "$target/"
+chmod +x "$target/check" "$target/flow"
 cp openspec/config.yaml "$target/openspec/"
 for skill in adversarial-review resume-work; do
     mkdir "$target/.agents/skills/$skill"
