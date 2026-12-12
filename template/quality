@@ -5,12 +5,6 @@ fail() { printf '%s\n' "$*" >&2; exit 2; }
 
 # Replace each body with a real, non-interactive command for this project.
 # Pin strict settings in the tool configs. A required tool failure must propagate.
-# Examples to adapt with pinned local tools (choose only the relevant stack).
-# TypeScript   tsc --strict --noEmit / eslint --max-warnings 0 . / prettier --check .
-# Rust         cargo clippy --all-targets -- -D warnings / cargo fmt --check
-# Python       mypy --strict . / ruff check . / ruff format --check .
-# Go           go vet ./... / golangci-lint run / require empty gofmt -l output
-# Infra        terraform validate / tflint / terraform fmt -check -recursive
 strict_build() {
     fail 'Strict compile, type or schema checks are unconfigured. Edit strict_build in quality.'
 }

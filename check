@@ -22,7 +22,7 @@ cd "$tmp"
 # Keep commit tests independent of the developer's signing, hooks and templates.
 mkdir empty
 export GIT_CONFIG_NOSYSTEM=1 HOME="$tmp" XDG_CONFIG_HOME="$tmp" GIT_TEMPLATE_DIR="$tmp/empty"
-unset GIT_CONFIG_GLOBAL GIT_CONFIG_COUNT
+unset GIT_CONFIG_GLOBAL GIT_CONFIG_COUNT GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 export GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.invalid
 export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.invalid
 for kind in game web cli infra general; do
@@ -32,9 +32,8 @@ for kind in game web cli infra general; do
     [ -z "$(git -C "$dest" remote)" ]
     [ -x "$dest/check" ]
     [ ! -e "$dest/start" ]
-    [ "$(git -C "$dest" ls-files --others | wc -l)" -eq 10 ]
     [ ! -e "$dest/.git/hooks/pre-commit" ]
-    for file in AGENTS.md .gitignore .editorconfig check quality flow openspec/config.yaml .agents/skills/resume-work/SKILL.md .agents/skills/adversarial-review/SKILL.md; do
+    for file in AGENTS.md .editorconfig check quality flow openspec/config.yaml .agents/skills/adversarial-review/SKILL.md; do
         cmp "$root/template/$file" "$dest/$file"
     done
     grep -Fq "# $dest" "$dest/README.md"
@@ -45,6 +44,22 @@ for kind in game web cli infra general; do
     grep -q 'unconfigured' "$tmp/output"
     echo "OK  $kind"
 done
+
+for file in Library/db Logs/log Temp/work UserSettings/config; do
+    git -C 'sample game' check-ignore -q "$file"
+done
+for file in Assets/Hero.meta Packages/manifest.json ProjectSettings/ProjectVersion.txt; do
+    if git -C 'sample game' check-ignore -q "$file"; then fail "Lost Unity input $file"; fi
+done
+for file in node_modules/pkg/index.js dist/bundle.js; do git -C 'sample web' check-ignore -q "$file"; done
+for file in kubeconfig talosconfig private.tfvars private.tfvars.json terraform.tfstate .env-dir/private; do
+    git -C 'sample infra' check-ignore -q "$file"
+done
+git init -qb main other
+GIT_DIR="$tmp/other/.git" GIT_WORK_TREE="$tmp/other" "$root/start" cli isolated >/dev/null
+test -d isolated/.git
+test "$(git -C isolated rev-parse --show-toplevel)" = "$(cd isolated && pwd -P)"
+echo 'OK  project exclusions and repository isolation'
 
 [ "$(for f in "$tmp"/*.questions; do tail -n 1 "$f"; done | sort -u | wc -l)" -eq 5 ]
 (
@@ -146,13 +161,15 @@ while [ "$1" != -ec ]; do shift; done
 cd "$(mktemp -d "$HOME/runner.XXXXXXXX")"
 tar -xf -
 [ -x hello ] && [ -f quality ] && [ -f 'test file' ] || exit 48
-for path in .git .env .env.example sub/test.key sub/hidden.pem .artifacts; do
+for path in .git .env .env.example sub/test.key sub/hidden.pem .artifacts .env-dir sub/.env sub/kubeconfig talosconfig secrets.tfvars local.tfstate; do
     [ ! -e "$path" ] || exit 49
 done
 sh ./quality "$4"
 STUB
 chmod +x "$tmp/bin/docker"
-mkdir sub .artifacts
+mkdir -p sub/.env .env-dir .artifacts
+touch sub/.env/secret .env-dir/secret sub/kubeconfig talosconfig secrets.tfvars local.tfstate
+git add -f sub/.env/secret sub/kubeconfig talosconfig secrets.tfvars local.tfstate
 touch .env .env.example sub/test.key sub/hidden.pem .artifacts/sample 'test file'
 git add hello quality .env.example
 set_runner dev:latest
@@ -163,7 +180,7 @@ export DOCKER_FAIL=yes
 expect_exit 33 ./check
 unset DOCKER_FAIL
 set_runner native
-rm -r .artifacts sub 'test file' .env
+rm -r .artifacts sub 'test file' .env .env-dir talosconfig secrets.tfvars local.tfstate
 echo 'OK  pinned runner, isolation flags, source selection and no native fallback'
 
 cat > "$tmp/bin/openspec" <<'STUB'
@@ -203,7 +220,7 @@ printf '%s\n' '- [x] 1.1 Print greeting' '- [x] 1.2 Verify output' > "$plan"
 expect_exit 2 ./flow greet ready ' '
 snapshot
 expect_exit 1 ./flow greet ready "$review"
-grep -q 'Missing proposal' "$tmp/output"
+grep -q 'proposal.md' "$tmp/output"
 echo 'Print a greeting.' > "$dir/proposal.md"
 snapshot
 expect_exit 1 ./flow greet ready "$review"
@@ -215,11 +232,11 @@ expect_exit 1 ./flow greet ready "$review"
 grep -q 'No scenarios' "$tmp/output"
 printf '%s\n' '## ADDED Requirements' '### Requirement: Greeting' 'The CLI MUST print hello.' \
     '#### Scenario: Greeting' '- **WHEN** called' '- **THEN** it prints hello' > "$spec"
-printf '%s\n' '## Evidence' '```' '- Greeting => example => hello' '```' >> "$plan"
+printf '%s\n' '## Evidence' '```' '- PASS | Greeting | example | hello' '```' >> "$plan"
 snapshot
 expect_exit 1 ./flow greet ready "$review"
-grep -q 'Missing evidence for Greeting' "$tmp/output"
-echo '- Greeting => ./hello => prints hello' >> "$plan"
+grep -q 'Missing PASS evidence for Greeting' "$tmp/output"
+echo '- PASS | Greeting | ./hello | prints hello' >> "$plan"
 snapshot
 expect_exit 0 ./flow greet ready "$review"
 grep -Fq "Checks passed for $review" "$tmp/output"
@@ -258,35 +275,95 @@ printf '#!/bin/sh\necho hello\n' > hello
 snapshot
 echo 'OK  tracked scenario evidence, dirty or stale reviews and post-check changes'
 
-expect_exit 0 ./flow greet fix 'Unexpected output for empty input'
-expect_exit 1 ./flow greet fix 'Unexpected output for empty input'
-echo '- R10 => ./hello => hello' >> "$plan"
+# Evidence must be unique, passing, and in the right section.
+good=$review
+for row in '- FAIL | Greeting | ./hello | wrong word' '- BLOCKED | Greeting | ./hello | missing' \
+           '- PASS | Greeting | ./hello | duplicate' '- Greeting => ./hello => FAIL'; do
+    git show "$good:$plan" > "$plan"
+    echo "$row" >> "$plan"
+    snapshot
+    expect_exit 1 ./flow greet ready "$review"
+done
+for status in FAIL BLOCKED; do
+    git show "$good:$plan" | sed "s/^- PASS | Greeting | .\/hello/- $status | Greeting | .\/hello/" > "$plan"
+    snapshot
+    expect_exit 1 ./flow greet ready "$review"
+    grep -q 'Missing PASS evidence' "$tmp/output"
+done
+git show "$good:$plan" | sed 's/## Evidence/## Resume/' > "$plan"
 snapshot
 expect_exit 1 ./flow greet ready "$review"
-grep -q 'Missing evidence for R1' "$tmp/output"
-expect_exit 0 ./flow greet status
-grep -q '1/2 fix rounds used' "$tmp/output"
-expect_exit 0 ./flow greet fix 'Extra newline on repeat'
-expect_exit 1 ./flow greet fix 'Third attempt'
-echo '- R1 => ./hello => empty input handled' >> "$plan"
+git show "$good:$plan" > "$plan"
+echo '####   Scenario: Another' >> "$spec"
 snapshot
 expect_exit 1 ./flow greet ready "$review"
-grep -q 'Missing evidence for R2' "$tmp/output"
-[ "$(wc -l < "$log")" -eq 2 ]
-echo '- R2 => ./hello twice => single newline each time' >> "$plan"
+grep -q 'Missing PASS evidence for Another' "$tmp/output"
+git show "$good:$spec" > "$spec"
+printf '%s\n' '<<<<<<< HEAD' hello '=======' bye '>>>>>>> other' > merged.md
+snapshot
+expect_exit 2 ./flow greet ready "$review"
+grep -q 'conflict marker' "$tmp/output"
+rm merged.md
+snapshot
+git rm -q --cached quality
+echo '/quality' >> .gitignore
+snapshot
+expect_exit 1 ./flow greet ready "$review"
+grep -q 'verification scripts' "$tmp/output"
+git show "$good:.gitignore" > .gitignore
+mv quality original
+ln -s original quality
+snapshot
+expect_exit 1 ./flow greet ready "$review"
+grep -q 'linked quality' "$tmp/output"
+rm quality
+mv original quality
 snapshot
 expect_exit 0 ./flow greet ready "$review"
-[ -f "$plan" ] && [ ! -e openspec/changes/archive ]
-[ "$review" = "$(git rev-parse HEAD)" ]
-echo 'OK  two repair rounds, evidence per round and no automatic commit or archive'
-echo 'unrecognized state' >> "$log"
+echo 'OK  failed, duplicate and misplaced evidence, committed conflicts and unreviewed scripts rejected'
+
+expect_exit 0 ./flow greet fix 'Unexpected output for empty input'
+expect_exit 1 ./flow greet fix 'Reworded finding'
+expect_exit 0 ./flow greet status
+grep -q '1/2 fix rounds used' "$tmp/output"
+grep -q 'First open task .*R1' "$tmp/output"
+snapshot
+expect_exit 1 ./flow greet fix 'Premature second round'
+sed 's/^[-] \[ \] R1/- [x] R1/' "$plan" > "$tmp/edited"
+mv "$tmp/edited" "$plan"
+snapshot
+expect_exit 1 ./flow greet fix 'No repair evidence'
 expect_exit 1 ./flow greet ready "$review"
-mv "$log" "$tmp/damaged-log"
-ln -s "$tmp/damaged-log" "$log"
+grep -q 'Missing PASS evidence for R1' "$tmp/output"
+add_proof() {
+    awk -v row="- PASS | $1 | ./hello | $2" '{ print } /^## Evidence$/ { print row }' "$plan" > "$tmp/edited"
+    mv "$tmp/edited" "$plan"
+}
+add_proof R1 'empty input handled'
+expect_exit 1 ./flow greet fix 'Uncommitted repair'
+snapshot
+expect_exit 1 ./flow greet fix 'Unexpected output for empty input'
+grep -q 'Same finding as R1' "$tmp/output"
+expect_exit 0 ./flow greet fix 'Extra newline on repeat'
+sed 's/^[-] \[ \] R2/- [x] R2/' "$plan" > "$tmp/edited"
+mv "$tmp/edited" "$plan"
+snapshot
+expect_exit 1 ./flow greet ready "$review"
+grep -q 'Missing PASS evidence for R2' "$tmp/output"
+add_proof R2 'single newline each time'
+snapshot
+expect_exit 1 ./flow greet fix 'Third attempt'
+grep -q 'Fix limit reached' "$tmp/output"
+expect_exit 0 ./flow greet ready "$review"
+[ ! -e "$log" ] && [ ! -e openspec/changes/archive ]
+[ "$review" = "$(git rev-parse HEAD)" ]
+echo 'OK  two repair rounds in tasks.md, committed evidence per round and no automatic commit or archive'
+mv "$plan" "$tmp/clean-plan"
+ln -s "$tmp/clean-plan" "$plan"
 expect_exit 1 ./flow greet fix 'Do not follow links'
-rm "$log"
-git restore -- "$log"
-echo 'OK  corrupt or linked history is refused'
+rm "$plan"
+git restore -- "$plan"
+echo 'OK  linked task history is refused'
 
 # A local stand-in verifies invocation and error propagation without a scan database.
 export SCAN_CALLS="$tmp/scans"
@@ -326,6 +403,7 @@ case "$step" in
     image/cyclonedx)
         case "${BAD_OUTPUT:-}" in
             empty) exit 0 ;;
+            malformed) echo '{"bomFormat":"CycloneDX",' > "$output"; exit 0 ;;
             changed) echo modified >> "$input" ;;
         esac
         echo '{"bomFormat":"CycloneDX","specVersion":"1.6","version":1}' > "$output"
@@ -357,6 +435,8 @@ done
 unset FAIL_SCAN
 export BAD_OUTPUT=empty
 expect_exit 2 ./check image "$archive"
+export BAD_OUTPUT=malformed
+expect_exit 2 ./check image "$archive"
 export BAD_OUTPUT=changed
 expect_exit 2 ./check image "$archive"
 unset BAD_OUTPUT
@@ -376,7 +456,7 @@ git worktree add -q -b change/ship "$tmp/ship" main
 cd "$tmp/ship"
 mkdir -p openspec/changes/ship/specs/cli
 cp "$dir/proposal.md" openspec/changes/ship/
-cp "$plan" openspec/changes/ship/
+git show "$good:$plan" > openspec/changes/ship/tasks.md
 cp "$dir/specs/cli/spec.md" openspec/changes/ship/specs/cli/
 snapshot
 export FAIL_SCAN=fs/secret

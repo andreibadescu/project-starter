@@ -1,68 +1,61 @@
 # Working agreement
 
-Read the README and `git status --short --branch`. Preserve unrelated edits. Answer
-questions and review requests without editing files. Work locally by default.
+Read the README and `git status --short --branch`. Preserve unrelated edits. Work locally
+with one agent by default. Answer questions and review requests without editing files.
 
-## Discover and configure once
+## Start a project
 
-1. Run `./flow` for starter questions or active work. Reuse known answers. Ask one
-   question at a time when it changes the plan. Offer a default and its tradeoff.
-   Stop when you can test the first useful outcome. Label assumptions.
-2. For discovery alone, return the brief and recommended setup in chat. When building,
-   replace README Discovery with First release. Capture the user, outcome, exclusions
-   and constraints. Give each fact one home. Keep detailed scenarios in OpenSpec.
-3. Choose the simplest stack for the development and target platforms. Respect existing
-   conventions. Pin tools and lock dependencies. Document setup, run and format commands
-   in the README and test them from a clean copy. Report any gaps.
-4. Prefer a disposable non-root container for installs, tools and development. Restrict
-   network and mounts. Keep credentials, home, SSH agent and Docker socket out. Inspect
-   unfamiliar changes before copying them back. Use an isolated disposable VM for
-   untrusted or privileged work. Get authorization before elevation.
-5. Set `runner` in `check` to a trusted preloaded image@sha256:digest with dependencies,
-   sh and tar. Checks run offline on a copy. Document any necessary `native` exception.
-   Never fall back to the host on failure. Review host scripts before running them.
-6. Configure `quality` for every first-party language. Enforce strict compilation, types
-   or schemas, zero-warning lint, check-only formatting and behavior tests. Respect
-   EditorConfig. Format only intended files. Give exceptions a reason and review date.
+1. Run `./flow`. Reuse known answers. Ask only what changes the plan, one question at
+   a time, with a recommended default. Stop when the first outcome is testable.
+2. For discovery alone, return the brief and setup in chat. When building, replace
+   README Discovery with the user, outcome, exclusions and assumptions. Document
+   setup, a demo and formatting. Test the instructions from a clean copy.
+3. Choose the simplest stack for the development and target platforms. Pin tools and
+   lock dependencies. Set `runner` in `check` to a trusted preloaded image digest
+   with sh, tar and dependencies. Document any necessary `native` exception.
+4. Configure `quality` for strict types, compilation or schemas, warning-free lint,
+   read-only formatting and behavior tests. Respect EditorConfig. Explain exceptions.
+
+## Work safely
+
+- Prefer disposable non-root containers for installs and tools. Limit network, mounts
+  and resources. Keep credentials, home and Docker socket out. Inspect host scripts.
+  Use an isolated disposable VM for untrusted or privileged work. Never retry on the
+  host automatically. Get permission before elevation.
+- Keep secrets out of Git and logs. Review ignores and staged changes before committing.
+  Confirm the target and authorization before pushes, merges, deployment, spending or
+  destructive actions. Keep GitHub backups separate from branches watched by Flux.
 
 ## Deliver
 
-Use one agent by default. For **small fixes**, reproduce, repair, inspect the diff and
-run the checks below. For **new behavior, linked tasks or significant risk**, use one
-change under `openspec/changes/NAME/` and follow these steps.
+For small fixes, reproduce, repair, inspect the diff and verify. For new behavior,
+linked tasks or material risk, use one change in `openspec/changes/NAME/`.
 
-1. **Design** the outcome in `proposal.md` and success and failure scenarios in
-   `specs/<capability>/spec.md`. Add `design.md` for consequential decisions. Consider
-   permissions, sensitive data and rollback. Challenge risky assumptions before coding.
-2. **Plan** in `tasks.md`. Record the base commit if available. Order small tasks by
-   dependency and name a check for each. Run `./flow NAME` to find the next task.
-3. **Build** one task at a time. Exercise the real interface or a safe fixture. Mark
-   `- [x]` only after verification. Update docs. Under `## Evidence` in tasks.md, write
-   `- Exact scenario title => check performed => observed result` per scenario.
-   [Checkpoint or resume](.agents/skills/resume-work/SKILL.md) at handoff or compaction.
-4. **Review** intended local commits from the base. [Challenge the full change](.agents/skills/adversarial-review/SKILL.md)
-   in fresh context when available. For confirmed blockers record one `./flow NAME fix "findings"`
-   per batch. Repair, retest and add an evidence row for each round using R1 or R2 as
-   its title. Commit the updated evidence and review.md with the fix. Re-review.
-   Escalate unchanged failures or blockers remaining after two rounds.
-5. **Verify** using `./flow NAME ready REVIEWED_SHA` with the full commit ID from the
-   passing review. Append the applicable scan below. Re-review any new commit. Sync
-   and archive verified specs when closing the change. Recheck the final tree.
+1. Write `proposal.md`, success and failure scenarios in `specs/<capability>/spec.md`
+   and ordered, testable tasks in `tasks.md` before coding. Add `design.md` for
+   consequential decisions. Consider permissions, data loss and rollback.
+2. Run `./flow NAME`. Use focused tests as you work. Exercise the real interface or
+   a safe fixture. Mark tasks done after verification. Update docs. Under `## Evidence`,
+   keep one `- PASS | title | check | observation` row per scenario and repair.
+   Reserve ` | ` for column breaks. Describe shell pipelines in words. Use FAIL or
+   BLOCKED for unresolved results. Replace the row after retesting.
+3. Commit intended files locally. [Review the full change](.agents/skills/adversarial-review/SKILL.md)
+   in fresh context when available. Run `./flow NAME fix "confirmed blockers"` once
+   per batch. Complete the repair task, record R1 or R2 evidence, commit and re-review.
+   Escalate an unchanged failure or blockers remaining after two repairs.
+4. Run `./flow NAME ready REVIEWED_SHA` with the full commit ID from a passing review.
+   It includes `./check`. Append the applicable scan from the README. Review any new
+   commit. Archive verified specs when closing the change and check the final diff.
 
-## Check and hand off
+Use focused searches and short output. Read original failures and review the full diff.
+Run the strongest applicable check once per unchanged revision. Report skipped checks.
+If OpenSpec CLI is absent, review specs manually. Keep image inventory and digest with
+the release. Change approach when retries give no new evidence. Never weaken checks.
 
-Run `./check` on every change. Add `security` for dependency, build, infrastructure
-or non-image release work. Use `image PATH.tar` for each final container platform.
-Keep its SBOM, archive hash and deployed digest with the release. Block on detected
-secrets, High or Critical vulnerabilities or misconfigurations and missing required
-checks. If OpenSpec CLI is absent, review Markdown manually and report the gap.
+## Resume and improve
 
-Use specialists only where useful. Give each helper a goal, allowed paths, inputs and
-a check. Keep one writer per worktree. Return results, evidence, gaps and next steps.
-For a consequential choice, explain the options, tradeoffs and recommendation.
-Keep secrets out of Git and reports. Get owner approval for merges, pushes, deploys,
-spending and destructive actions. A GitOps push can deploy.
-
-When a mistake repeats, confirm the cause. Add the smallest effective prevention.
-Prefer a regression test for detectable errors, a rule for judgment, or a skill for
-repeated procedures. Replay failing and valid cases. Keep evidence with the change.
+Before handoff or compaction, leave a short `## Resume` in tasks.md with the base,
+branch, unfinished edits, last check, blocker and next action. For direct fixes use chat.
+On return, reconcile Git and the checklist, verify side effects before retrying and
+remove stale notes. For recurring mistakes, confirm the cause and replay it against
+the smallest effective regression test, rule or reusable procedure.

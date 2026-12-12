@@ -1,15 +1,13 @@
 #!/bin/sh
-# One local writer per change. The agent owns judgments, this script owns the gates.
+# One checklist per change. Only "fix" writes, and only on a clean commit.
 set -eu
 cd -P "$(dirname "$0")"
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 usage() {
-    echo 'Usage: ./flow  (show discovery questions or active changes)' >&2
-    echo 'Usage: ./flow CHANGE [status | fix "confirmed blockers" | ready REVIEWED_SHA [security | image IMAGE.tar]]' >&2
+    echo 'Usage: ./flow [NAME [status | fix "blockers" | ready REVIEWED_SHA [security | image IMAGE.tar]]]' >&2
     exit 2
 }
 
-# Read the same files the agent uses. No second project state to keep in sync.
 if [ "$#" -eq 0 ]; then
     active=no
     for dir in openspec/changes/*; do
@@ -17,11 +15,8 @@ if [ "$#" -eq 0 ]; then
         id=${dir##*/}
         case "$id" in archive|-*|*[!a-z0-9-]*) continue ;; esac
         active=yes
-        if [ -f "$dir/tasks.md" ]; then
-            printf 'Check progress with ./flow %s\n' "$id"
-        else
-            printf 'Finish planning %s in %s\n' "$id" "$dir"
-        fi
+        if [ -f "$dir/tasks.md" ]; then echo "Check progress with ./flow $id"
+        else echo "Finish planning $id in $dir"; fi
     done
     [ "$active" = no ] || exit 0
     awk '/^## Discovery$/ { brief=1; next }
@@ -31,9 +26,7 @@ if [ "$#" -eq 0 ]; then
     exit 0
 fi
 
-name=${1-}
-action=${2-status}
-note=${3-}
+name=$1 action=${2-status} note=${3-}
 case "$name" in ''|archive|-*|*[!a-z0-9-]*) usage ;; esac
 case "$action:$#" in
     status:1|status:2) ;;
@@ -41,122 +34,108 @@ case "$action:$#" in
         case "$note" in ''|[[:space:]]*|*[[:cntrl:]]*) usage ;; esac ;;
     *) usage ;;
 esac
-# A historical SBOM scan must never replace checks on this change.
-if [ "$action" = ready ]; then
-    shift 3
-    case "${1-}:$#" in :0|security:1|image:2) ;; *) usage ;; esac
-fi
 dir=openspec/changes/$name
 tasks=$dir/tasks.md
-log=$dir/review.md
-for path in openspec openspec/changes "$dir" "$tasks" "$log" "$dir/proposal.md" "$dir/specs"; do
+for path in openspec openspec/changes "$dir" "$tasks"; do
     [ ! -L "$path" ] || fail "Refusing symbolic link at $path"
 done
 [ -f "$tasks" ] || fail "No active plan at $tasks"
 
-# Count checklist items outside fenced examples. Reject ambiguous task syntax.
-progress() {
-    awk '
-        /^[[:space:]]*(```|~~~)/ {
-            mark = index($0, "```") ? "`" : "~"
-            if (!fence) fence = mark
-            else if (mark == fence) fence = ""
-            next
-        }
-        fence { next }
-        /^[[:space:]]*[-*+][[:space:]]+\[[^]]+\]\(/ { next }
-        /^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]*\[/ {
-            if ($0 !~ /^[[:space:]]*-[[:space:]]+\[[ xX]\][[:space:]]+[^[:space:]]/) bad = 1
-            total++
-            if ($0 ~ /^[[:space:]]*-[[:space:]]+\[ \]/) {
-                if (!first) first = $0
-                pending++
-            }
-        }
-        END {
-            if (bad || fence || !total) exit 1
-            print total - pending "/" total
-            if (pending) print first
-        }
-    ' "$tasks" || fail "Use - [ ] task or - [x] task in $tasks and close all code fences."
-}
-
-summary=$(progress)
-rounds=0
-if [ -e "$log" ]; then
-    [ -f "$log" ] || fail "Expected a file at $log"
-    rounds=$(awk '{
-        if ($0 !~ /^- R[12] — [^[:space:]]/ || $2 != ("R" NR)) exit 1
-    } END { if (!NR) exit 1; print NR }' "$log") || fail "Check the round history in $log"
-fi
-
-printf '%s • %s tasks complete • %s/2 fix rounds used\n' "$name" "$(printf '%s\n' "$summary" | head -n 1)" "$rounds"
-if [ "$rounds" -gt 0 ]; then cat "$log"; fi
-next=$(printf '%s\n' "$summary" | sed -n '2p')
-if [ -n "$next" ]; then
-    printf 'First open task %s\n' "$next"
-    [ "$action" = status ] && exit 0
-    fail 'Finish the open work before final review.'
-fi
-if [ "$action" = status ]; then
-    echo 'Review scenarios and fixes against the full diff. Record evidence in tasks.md.'
-    if dirty=$(git status --porcelain -unormal) && [ -z "$dirty" ] && head=$(git rev-parse --verify HEAD 2>/dev/null); then
-        printf 'Review candidate %s\n' "$head"
-    else
-        echo 'Commit the intended changes before final review.'
-    fi
-    if [ "$rounds" -eq 2 ]; then echo 'Final verification only. Check for recurring causes and escalate unresolved blockers.'; fi
-    exit 0
-fi
-if [ "$action" = fix ]; then
-    [ "$rounds" -lt 2 ] || fail 'Fix limit reached. Escalate unresolved blockers.'
-    if [ "$rounds" -gt 0 ] && grep -Fqx -e "- R1 — $note" "$log"; then
-        fail 'Already recorded. Resume the round or escalate if the failure is unchanged.'
-    fi
-    round=R$((rounds + 1))
-    printf '%s\n' "- $round — $note" >> "$log"
-    echo "$round recorded in $log. Repair, retest and review again."
-    exit 0
-fi
-
-# The reviewer names a specific local commit. Verification never grants owner approval.
 clean_head() {
     head=$(git rev-parse --verify HEAD) || fail 'Commit the change before review.'
-    dirty=$(git status --porcelain --untracked-files=normal) || fail 'Cannot read Git status.'
+    dirty=$(git status --porcelain -unormal) || fail 'Cannot read Git status.'
     [ -z "$dirty" ] || fail 'Review requires a clean worktree. Preserve unrelated edits.'
-    [ "$head" = "$note" ] || fail "Review is stale. Review the current commit $head."
+    [ "$action" != ready ] || [ "$head" = "$note" ] || fail "Review is stale. Review $head."
 }
-clean_head
-[ -f "$dir/proposal.md" ] && grep -q '[^[:space:]]' "$dir/proposal.md" || fail 'Missing proposal.md'
-for spec in "$dir"/specs/*/spec.md; do
-    [ ! -L "${spec%/*}" ] && [ -f "$spec" ] && [ ! -L "$spec" ] || fail 'Missing or linked spec.md'
-done
-tracked() { git --literal-pathspecs ls-files --error-unmatch -- "$@" >/dev/null || fail 'Commit the plan and evidence before review.'; }
-tracked "$tasks" "$dir/proposal.md" "$dir"/specs/*/spec.md
-if [ "$rounds" -gt 0 ]; then tracked "$log"; fi
-# Expect one "- Label => check => observed result" row per scenario and fix round.
-awk -v rounds="$rounds" '
-    BEGIN { for (i=1; i<=rounds; i++) need["R" i]=1 }
-    FNR==1 { fence=0 }
-    /^[[:space:]]*(```|~~~)/ { fence=!fence; next }
-    fence { next }
-    FILENAME==ARGV[1] {
-        if (/^- / && split(substr($0,3), col, " => ")==3 &&
-            col[2] ~ /[^[:space:]]/ && col[3] ~ /[^[:space:]]/) seen[col[1]]=1
+tracked() {
+    for f do [ -f "$f" ] && [ ! -L "$f" ] || fail "Missing or linked $f"; done
+    git --literal-pathspecs ls-files --error-unmatch -- "$@" >/dev/null || fail 'Commit the plan and verification scripts.'
+}
+
+# Parse checkboxes, scenario headings and evidence using the same fence rules.
+plan() {
+    awk -v action="$action" '
+    function error(msg) { print msg; bad=1 }
+    FNR==1 { if (fence) error("Unclosed code fence"); fence="" }
+    /^[[:space:]]*(```|~~~)/ {
+        mark=substr($0,match($0,/[`~]/),1)
+        if (!fence) fence=mark
+        else if (mark==fence) fence=""
         next
     }
-    /^#### Scenario: / {
-        key=$0; sub(/^#### Scenario: /, "", key)
-        if (key in need || key ~ /^R[12]$/ || key !~ /[^[:space:]]/) { print "Use distinct scenario titles:", key; bad=1 }
-        need[key]=1
-        count[FILENAME]++
+    fence { next }
+    FILENAME!=ARGV[1] {
+        if ($0 ~ /^[[:space:]]*####[[:space:]]+Scenario:/) {
+            key=$0; sub(/^[[:space:]]*####[[:space:]]+Scenario:[[:space:]]*/, "", key)
+            sub(/[[:space:]]+$/, "", key)
+            if (!length(key) || key in need || key ~ /^R[0-9]+$/) error("Use distinct scenario titles: " key)
+            need[key]=1; count[FILENAME]++
+        }
+        next
+    }
+    /^#+[[:space:]]/ { evidence=($0=="## Evidence"); if (evidence) sections++; next }
+    /^[[:space:]]*[-*+][[:space:]]+\[[^]]+\]\(/ { next }
+    /^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]*\[/ {
+        if ($0 !~ /^[[:space:]]*-[[:space:]]+\[[ xX]\][[:space:]]+[^[:space:]]/) error("Invalid task: " $0)
+        total++
+        if ($0 ~ /^[[:space:]]*-[[:space:]]+\[ \]/) { pending++; if (!first) first=$0 }
+        task=$0; sub(/^[[:space:]]*-[[:space:]]+\[.\][[:space:]]+/, "", task)
+        if (task ~ /^R[0-9]+([[:space:]]|$)/) {
+            rounds++; id="R" rounds
+            if (rounds>2 || index(task,id " — ")!=1) error("Invalid review task: " task)
+            need[id]=1
+        }
+        next
+    }
+    evidence && NF && action!="status" {
+        if (split($0,col," [|] ")!=4 || col[1] !~ /^- (PASS|FAIL|BLOCKED)$/ ||
+            col[2] !~ /[^[:space:]]/ || col[3] !~ /[^[:space:]]/ || col[4] !~ /[^[:space:]]/)
+            error("Use - PASS | title | check | result under ## Evidence")
+        if (++seen[col[2]]!=1) error("Duplicate evidence for " col[2])
+        if (col[1]=="- PASS") passed[col[2]]=1
     }
     END {
-        for (i=2; i<ARGC; i++) if (!count[ARGV[i]]) { print "No scenarios in", ARGV[i]; bad=1 }
-        for (key in need) if (!seen[key]) { print "Missing evidence for", key; bad=1 }
+        if (!total || fence) error("Check tasks and code fences in tasks.md and specs.")
+        if (action=="status") {
+            print total-pending "/" total " tasks complete, " rounds+0 "/2 fix rounds used"
+            if (first) print "First open task " first
+        } else {
+            if (pending) error("Finish the open work before review.")
+            if (sections>1) error("Use one ## Evidence section.")
+            for (key in need) if (!passed[key]) error("Missing PASS evidence for " key)
+            if (action=="ready") {
+                for (i=2;i<ARGC;i++) if (!count[ARGV[i]]) error("No scenarios in " ARGV[i])
+                for (key in seen) if (!(key in need)) error("Unexpected evidence for " key)
+            } else if (rounds>=2) error("Fix limit reached. Escalate unresolved blockers.")
+            else if (("R" (rounds+1)) in seen) error("Remove evidence for unopened rounds.")
+            else if (!bad) print "R" (rounds+1)
+        }
         if (bad) exit 1
-    }
-' "$tasks" "$dir"/specs/*/spec.md >&2 || fail 'Check the specs and evidence in tasks.md.'
+    }' "$tasks" "$@"
+}
+
+if [ "$action" = status ]; then plan; exit; fi
+if [ "$action" = fix ]; then
+    clean_head
+    tracked "$tasks"
+    round=$(plan) || fail "$round"
+    if [ "$round" = R2 ] && grep -Fqx -e "- [x] R1 — $note" -e "- [X] R1 — $note" "$tasks"; then
+        fail 'Same finding as R1. Escalate the unchanged failure.'
+    fi
+    printf '\n## Review %s\n\n- [ ] %s — %s\n' "$round" "$round" "$note" >> "$tasks"
+    echo "Repair $round, record evidence, then commit and re-review."
+    exit 0
+fi
+shift 3
+case "${1-}:$#" in :0|security:1|image:2) ;; *) usage ;; esac
+clean_head
+tracked flow check quality "$tasks" "$dir/proposal.md" "$dir"/specs/*/spec.md
+grep -q '[^[:space:]]' "$dir/proposal.md" || fail 'Empty proposal.md'
+plan "$dir"/specs/*/spec.md
+# Start at the parent of the first plan commit, or the empty tree for a new project.
+base=$(git log -1 --diff-filter=A --format=%P -- "$tasks")
+[ -n "$base" ] || base=$(git hash-object -t tree /dev/null)
+git diff --check "${base%% *}" HEAD
 ./check "$@"
 clean_head
 printf 'Checks passed for %s (%s). No approval, archive or deployment performed.\n' "$head" "${1-local}"

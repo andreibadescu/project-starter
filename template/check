@@ -21,7 +21,9 @@ quality() (
     trap 'rm -rf "$tmp"' EXIT
     trap 'exit 1' HUP INT TERM
     git ls-files -z --cached --others --exclude-standard -- . \
-        ':(exclude).artifacts' ':(exclude,glob)**/.env*' ':(exclude,glob)**/*.key' \
+        ':(exclude).artifacts' ':(exclude,glob)**/.env*' ':(exclude,glob)**/.env*/**' \
+        ':(exclude,glob)**/kubeconfig' ':(exclude,glob)**/talosconfig' ':(exclude,glob)**/*.key' \
+        ':(exclude,glob)**/*.tfvars' ':(exclude,glob)**/*.tfvars.json' ':(exclude,glob)**/*.tfstate*' \
         ':(exclude,glob)**/*.pem' > "$tmp/files"
     COPYFILE_DISABLE=1 tar -cf "$tmp/src" --no-recursion --null -T "$tmp/files" ||
         fail 'Could not copy sources. Check missing tracked files and stage intended deletions.'
@@ -79,6 +81,7 @@ scan fs --scanners secret --exit-code 1 --skip-dirs .artifacts .
 gate fs --scanners vuln,misconfig --skip-dirs .artifacts .
 [ "$mode" = image ] || exit 0
 
+command -v jq >/dev/null 2>&1 || fail 'Image inventory validation requires jq.'
 # Bind the inventory to the exact archive used for the scans, never a moving tag.
 digest() {
     if command -v sha256sum >/dev/null 2>&1; then
@@ -99,8 +102,9 @@ tmp=$(mktemp .artifacts/sbom.XXXXXXXX)
 trap 'rm -f "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
 scan image --input "$file" --format cyclonedx --output "$tmp"
-grep -Eq '"bomFormat"[[:space:]]*:[[:space:]]*"CycloneDX"' "$tmp" ||
-    fail 'Expected a CycloneDX JSON inventory.'
+jq -es 'length == 1 and (.[0] | .bomFormat == "CycloneDX" and
+    (.specVersion | type == "string" and length > 0) and (.version | type == "number" and . >= 1))' \
+    "$tmp" >/dev/null || fail 'Expected one CycloneDX JSON inventory.'
 [ "$(digest)" = "$hash" ] || fail 'Image changed during the scan. Rerun on a stable archive.'
 [ ! -d "$out" ] || fail 'Expected an SBOM file, found a directory.'
 mv -f "$tmp" "$out"

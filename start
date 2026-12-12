@@ -10,7 +10,7 @@ case "$#:${3-}" in 2:|3:--hook) ;; *) usage ;; esac
 case "$1" in
     game)
         question='Which devices and controls must the first playable loop support?'
-        proof='Play one loop. Check pause, restart and responsiveness at the target frame rate.' ;;
+        proof='Check play, pause, restart and frame time. For Unity, use the native Editor and MCP, run EditMode and PlayMode tests, and commit Assets with metadata, Packages and ProjectSettings.' ;;
     web)
         question='Who can access the app, and which data must stay private?'
         proof='Try the main journey on narrow and wide screens, by keyboard and after a failed request.' ;;
@@ -19,7 +19,7 @@ case "$1" in
         proof='Use a temporary fixture. Check output, exit status, invalid input and a repeat invocation.' ;;
     infra)
         question='Which environment is in scope, and what must survive a rollback?'
-        proof='Preview locally. Check the target, recovery and a second run. Keep live apply outside ./check.' ;;
+        proof='Preview locally. Demonstrate a repeat run and recovery. Keep live apply outside ./check. Separate GitHub backups from Flux deployment changes.' ;;
     general)
         question='Where must this run, and what constraints would change the design?'
         proof='Demonstrate a useful result from a clean checkout and check one realistic failure.' ;;
@@ -32,15 +32,18 @@ esac
 
 cd -P "$(dirname "$0")/template"
 command -v git >/dev/null 2>&1 || { echo 'Git is required.' >&2; exit 1; }
+# Git can inherit another repository when called from a hook.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 mkdir "$target"
-mkdir -p "$target/openspec" "$target/.agents/skills"
+mkdir -p "$target/openspec" "$target/.agents/skills/adversarial-review"
 cp AGENTS.md .gitignore .editorconfig check quality flow "$target/"
 chmod +x "$target/check" "$target/flow"
 cp openspec/config.yaml "$target/openspec/"
-for skill in adversarial-review resume-work; do
-    mkdir "$target/.agents/skills/$skill"
-    cp ".agents/skills/$skill/SKILL.md" "$target/.agents/skills/$skill/"
-done
+cp .agents/skills/adversarial-review/SKILL.md "$target/.agents/skills/adversarial-review/"
+case "$1" in
+    game) printf '%s\n' '/[Ll]ibrary/' '/[Tt]emp/' '/[Oo]bj/' '/[Ll]ogs/' '/[Uu]ser[Ss]ettings/' '/[Bb]uilds/' '/[Bb]uild/' ;;
+    web) printf '%s\n' 'node_modules/' '/dist/' '/.next/' '/coverage/' ;;
+esac >> "$target/.gitignore"
 
 cat > "$target/README.md" <<BRIEF
 # $(basename "$target")
@@ -53,8 +56,8 @@ cat > "$target/README.md" <<BRIEF
 
 ## Develop
 
-Describe the chosen environment, setup, run and format commands, and any host-only
-steps. Record conventions that the tools cannot enforce. See [AGENTS.md](AGENTS.md).
+Document setup, a runnable example, formatting and any host-only steps.
+See [AGENTS.md](AGENTS.md) for the workflow.
 
 ## Verify
 
@@ -68,8 +71,7 @@ Set the runner in ./check and the build, lint and test commands in quality.
 | Each final container archive | \`./check image /path/to/image.tar\` |
 | Reassess a saved inventory | \`./check sbom /path/to/inventory.cdx.json\` |
 
-Use a pinned offline development image or document a native exception.
-Security modes require Trivy. Keep the inventory from .artifacts/ with the release.
+Scans require Trivy. Image checks also use jq. Keep the inventory with the release.
 
 $proof
 BRIEF

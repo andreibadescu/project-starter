@@ -1,15 +1,11 @@
 schema: spec-driven
 rules:
   proposal:
-    - State who benefits, the observable outcome, and what is out of scope.
+    - State who benefits, the observable outcome and what is out of scope.
   specs:
-    - Turn the first outcome into observable success and failure scenarios.
-    - 'Give every scenario a unique "#### Scenario: Title" across the change. Reserve R1 and R2 for fixes.'
+    - 'Cover success and failure with distinct "#### Scenario: Title" headings. Reserve R1 and R2 for repairs.'
   design:
-    - Explain consequential choices and constraints. Cover recovery if state can be lost.
+    - Explain consequential choices and recovery if state can be lost.
   tasks:
-    - "Use Markdown checklist items beginning with - [ ] and mark verified items - [x]."
-    - Order small, independently verifiable tasks by dependency. Name the check for each.
-    - 'Under ## Evidence use one plain line per scenario or fix round, e.g. "- Missing file => tried unknown path => exit 1, empty stdout".'
-    - On first setup, verify the documented commands in a clean workspace.
-    - Include strict checks, applicable scans and a regression test for repeat defects.
+    - 'Order small tasks by dependency. Start with "- [ ]" and use "- [x]" after verification.'
+    - 'Under ## Evidence write one row per scenario or repair, e.g. "- PASS | Missing file | tried unknown path | exit 1, empty stdout". Use FAIL or BLOCKED until resolved.'
