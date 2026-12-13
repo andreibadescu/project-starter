@@ -1,0 +1,64 @@
+#!/bin/sh
+# Offline workflow smoke test. All writes stay in a disposable directory.
+set -eu
+cd "$(dirname "$0")"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export HOME=$tmp GIT_CONFIG_NOSYSTEM=1
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_CONFIG_GLOBAL
+expect_failure() {
+    if "$@" >/dev/null 2>&1; then echo "Unexpected success: $*" >&2; exit 1; fi
+}
+project="$tmp/example project"
+./start "$project"
+expect_failure ./start "$project"
+cd "$project"
+git config user.name Fixture
+git config user.email test@example.invalid
+test -s AGENTS.md
+test -s .editorconfig
+git check-ignore -q .env
+expect_failure ./check
+sed '/^# Replace/,$d' check > real-check
+printf '%s\n' 'test -s README.md' >> real-check
+cat real-check > check
+rm real-check
+expect_failure ./check
+echo Hello > README.md
+./check
+touch .env
+git add -f .env
+expect_failure ./check
+git rm -qf .env
+git add .
+git commit -qm initial
+base=$(git rev-parse HEAD)
+
+# Substitute the CLI, keeping the real Git history and review guardrails.
+cat > "$tmp/codex" <<'STUB'
+#!/bin/sh
+set -eu
+[ "$1 $2 $3 $4 $5 $6 $7" = '-a never exec --ephemeral --sandbox read-only --output-last-message' ]
+case "$9" in *"git diff $EXPECTED_BASE $(git rev-parse HEAD)"*) ;; *) exit 1 ;; esac
+echo "$VERDICT ${REVIEW_SHA:-$(git rev-parse HEAD)}" > "$8"
+if [ -n "${DIRTY:-}" ]; then touch surprise; fi
+STUB
+chmod +x "$tmp/codex"
+export PATH="$tmp:$PATH" VERDICT=PASS EXPECTED_BASE=$(git hash-object -t tree /dev/null)
+./review ROOT 'First version'
+expect_failure ./review "$base" 'Empty diff'
+echo Updated >> README.md
+expect_failure ./review ROOT 'Dirty tree'
+git commit -qam update
+export EXPECTED_BASE=$base
+./review "$base" 'Update docs'
+export DIRTY=yes
+expect_failure ./review "$base" 'Changed during review'
+unset DIRTY
+rm surprise
+export REVIEW_SHA=$base
+expect_failure ./review "$base" 'Stale verdict'
+unset REVIEW_SHA
+export VERDICT=BLOCK
+expect_failure ./review "$base" 'Update docs'
+echo 'Workflow smoke test passed.'

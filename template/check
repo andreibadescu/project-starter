@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+git diff --check
+git diff --cached --check
+ignored=$(git ls-files --cached --ignored --exclude-per-directory=.gitignore)
+[ -z "$ignored" ] || { printf 'Review tracked ignored files:\n%s\n' "$ignored" >&2; exit 1; }
+if [ -d openspec/changes ] || [ -d openspec/specs ]; then
+    OPENSPEC_TELEMETRY=0 openspec validate --all
+fi
+
+# Replace the next two lines with the real lint, build/type and test commands.
+echo 'No project checks yet. Configure ./check during first implementation.' >&2
+exit 2

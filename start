@@ -1,0 +1,12 @@
+#!/bin/sh
+# Run in the development guest. Never overlay an existing checkout.
+set -eu
+[ "$#" -eq 1 ] && [ -n "$1" ] || { echo 'Usage: ./start NEW_DIRECTORY' >&2; exit 2; }
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+src=$(cd -P "$(dirname "$0")/template" && pwd)
+mkdir -- "$1"
+cd -- "$1"
+git init -q -b main
+cp "$src"/.gitignore "$src"/.editorconfig "$src"/AGENTS.md "$src"/check "$src"/review .
+chmod +x check review
+echo 'Project ready. Describe the goal to your agent. It will configure ./check.'

@@ -1,12 +1,13 @@
-# One project per Linux VM
+# A project starter for one builder and a fresh reviewer
 
-Use a terminal on an Apple Silicon Mac. The host needs only the
-[Microsandbox CLI](https://docs.microsandbox.dev/cli/overview).
-Git, Node, Codex and project dependencies live in the guest.
+Describe what you want once. The builder owns discovery, implementation,
+testing and documentation. A second Codex session checks substantial changes
+against your requirements. Small fixes skip the planning and review overhead.
 
-## First project
+## Start on Apple Silicon
 
-Install the runtime once if needed, then run these commands from this folder.
+Install [Microsandbox](https://docs.microsandbox.dev/cli/overview) once if
+needed. Keep this launcher outside directories shared with other VMs.
 
 ```sh
 brew install superradcompany/tap/microsandbox
@@ -14,45 +15,60 @@ msb doctor
 ./dev new hello
 ```
 
-This creates a persistent local VM named `starter-hello` with 4 CPUs, 6 GiB RAM
-and a private 40 GiB disk. It opens Bash as root in a fresh Git repo at `/work`.
-For an existing GitHub repo, use `./dev new hello OWNER/REPO` instead.
-Use a fresh name for each VM. Reserve the `starter-` prefix for this launcher.
+Inside Linux, set your Git name and email if you want local commits. Use
+`git config --local user.name` and `git config --local user.email` with your
+chosen values. Run `codex login --device-auth`, then `codex`. Try this request.
 
-In the Linux shell, run `codex login --device-auth`. Complete the sign-in in
-your browser, then run `codex`. Ask it to install the tools it needs and run
-the tests. Preview web apps with a headless browser in the VM.
+> Build a CLI that totals file sizes. Accept paths with spaces. If any file is
+> missing, exit unsuccessfully without printing a partial total. Test both
+> cases, review the result and document how to run it.
 
-## Daily use
-
-| From the Mac | Effect |
+| From the Mac | Result |
 | --- | --- |
-| `./dev open hello` | Enter the existing VM, starting it temporarily if stopped |
-| `./dev stop hello` | Shut down a running VM and keep its disk |
-| `./dev destroy hello` | Delete a stopped VM after typing its full name |
+| `./dev new hello` | Fresh Git repo with the workflow in `/work` |
+| `./dev new api OWNER/REPO` | Clone an existing GitHub repo without changing its files |
+| `./dev open hello` | Enter the VM, starting it temporarily if stopped |
+| `./dev stop hello` | Shut down and keep the disk |
+| `./dev destroy hello` | Delete a stopped VM after confirming its full name |
 
-Exit Bash with `exit`. A VM created with `new` stays running until stopped.
-If setup fails after creation, use `open` to inspect it. Before deletion,
-verify your backup, including any data outside Git. Deletion loses local work.
+Reserve the `starter-` VM prefix for this launcher. Exit Bash with `exit`.
+A newly created VM stays running until stopped. On setup failure, use `open`
+to inspect it. Back up work and revoke guest credentials before deletion.
 
-## What crosses the boundary
+## The workflow travels with the project
 
-The launcher passes a setup script and optional repo name once, then terminal
-input and output. It shares no Mac folders, SSH agent, host sockets or ports.
-Keep clipboard access via terminal escape sequences disabled in your terminal.
-The [host network policy](https://docs.microsandbox.dev/networking/overview)
-allows public internet and DNS, blocks private networks and host services,
-and disables port publishing. Guest root cannot change that policy. Publicly
-reachable services remain public, including any you operate.
+The [working agreement](template/AGENTS.md) is the entry point. Commit the
+generated files with the first change. To adopt the workflow in an existing
+clone, ask the agent to read `/opt/starter/template/AGENTS.md` and integrate
+the useful parts while preserving existing instructions and checks. To start
+in another Linux guest, run `./start NEW_DIRECTORY` from this starter.
 
-Treat the VM as disposable. Anything in it, including source code and agent
-credentials, can be sent over the internet. Keep production secrets and your
-personal signing key out. Use an expiring fine-grained GitHub token for one
-repo only, with Contents read access for cloning or write access for pushes.
-Enter it at Git's password prompt. Avoid tokens in URLs or shell history.
-For a new project, configure Git identity and the remote inside Linux when
-needed. Signing is optional. Revoke guest credentials when retiring a VM.
+- **Small fix.** Reproduce the problem, add a regression test and run `./check`.
+  It deliberately fails until the builder connects real project checks.
+- **Feature or risky change.** Use [OpenSpec](https://openspec.dev/docs)
+  on demand. Keep one plan and concrete examples. Record the starting SHA,
+  implement in small commits, exercise the real interface and update docs.
+- **Independent review.** From a clean candidate, the builder runs
+  `./review BASE_SHA "requirements and spec path"`. Use `ROOT` for the
+  first change in a new repo. The reviewer gets a fresh read-only Codex
+  session. It inspects the full change. Only a PASS for the same SHA succeeds.
+  Fix confirmed blockers and rerun. Review uses a separate model call.
+- **Handoff.** Record the last result, gaps and next step. A new session can
+  continue from Git and the active tasks. Ask separately before publishing.
 
-Existing Colima instances and projects are untouched. Keep the launcher in
-a trusted directory outside any writable VM shares. Clone existing projects
-from GitHub after saving outstanding local changes.
+Run `./test` inside a development guest to exercise the starter using real
+temporary repos and a stand-in reviewer. It needs Git and standard shell tools.
+
+## Boundaries and signing
+
+One local VM per project uses 4 CPUs, 6 GiB RAM and a 40 GiB private disk.
+The launcher copies seven named starter files once. No shared Mac folders,
+SSH agent, host sockets or published ports. The [runtime network policy](https://docs.microsandbox.dev/networking/overview)
+limits egress to public internet and DNS. Public services you operate are still
+reachable. Keep terminal clipboard escape sequences disabled.
+
+Treat guest root and everything it can read as disposable. Use test secrets and
+an expiring GitHub token limited to one repo, with write access only for pushes.
+Use Git's password prompt. Never put tokens in URLs or forward a personal key.
+Leave everyday commits unsigned unless repository rules require signatures.
+For release provenance, sign the reviewed tag from a trusted environment.

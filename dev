@@ -1,5 +1,5 @@
-#!/bin/sh
-set -eu
+#!/bin/bash
+set -euo pipefail
 
 usage() {
     echo 'Usage: ./dev new NAME [OWNER/REPO] | ./dev open|stop|destroy NAME' >&2
@@ -33,13 +33,20 @@ local_vm() {
 
 case "$1" in
     new)
-        setup=$(cat "$here/guest.sh")
+        cd "$here"
+        files=(guest.sh start template/{AGENTS.md,.editorconfig,.gitignore,check,review})
+        for f in "${files[@]}"; do
+            [[ -f $f && ! -L $f ]] || { echo "Missing or linked starter file: $f" >&2; exit 1; }
+        done
         local_vm create --name "$vm" --cpus 4 --memory 6G --root-disk flat:40G,clone=auto \
             --deployment-profile multi-tenant --net public docker.io/library/node:24-bookworm-slim
-        local_vm exec --env HOME=/root "$vm" -- bash -ec "$setup" setup "${3-}"
+        # A one-time copy of the starter only. No live mounts or checkout sync.
+        COPYFILE_DISABLE=1 tar -cf - "${files[@]}" |
+            local_vm exec "$vm" -- sh -ec 'mkdir /opt/starter && tar -xf - -C /opt/starter'
+        local_vm exec --env HOME=/root "$vm" -- bash /opt/starter/guest.sh "${3-}"
         ;;
     open)
-        local_vm exec --env HOME=/root "$vm" -- bash -c 'cd /work || cd /root; exec bash -i'
+        local_vm exec --env HOME=/root "$vm" -- bash -c 'cd /work || cd /root || exit 1; exec bash -i'
         ;;
     stop) local_vm stop "$vm" ;;
     destroy)
