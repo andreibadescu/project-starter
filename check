@@ -408,7 +408,9 @@ grep -q 'task list' "$tmp/output"
 # A task for the review or flow could never be ticked without invalidating the review.
 for task in '- [ ] 8.2 Commit, run one adversarial review and ./flow greet ready SHA' \
             '- [x] 8.3 Run `./flow greet ready SHA`' '- [x] 8.4 Adversarial review' \
-            '- [x] Run INDEPENDENT REVIEW' '- [x] Get final review.'; do
+            '- [x] Run INDEPENDENT REVIEW' '- [x] Get final review.' \
+            '- [x] Run ./flow "greet" ready "$review"' '- [x] Run ./flow' \
+            '- [x] Run adversarial-review' '- [x] Run `./flow`.'; do
     { printf '%s\n' "$task"; git show "$good:$plan"; } > "$plan"
     snapshot
     expect_exit 1 ./flow greet ready "$review"
@@ -416,7 +418,8 @@ for task in '- [ ] 8.2 Commit, run one adversarial review and ./flow greet ready
 done
 {
     printf '%s\n' '- [x] Add adversarial input tests' '- [x] Test ./flower CLI' \
-        '- [x] Commit implementation' '- [x] Test ./flow help' '- [x] Fix final reviewer labels'
+        '- [x] Commit implementation' '- [x] Test ./flow help' '- [x] Fix final reviewer labels' \
+        '- [x] Edit adversarial-review docs' '- [x] Run ./flower'
     git show "$good:$plan"
 } > "$plan"
 snapshot

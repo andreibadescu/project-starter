@@ -86,21 +86,32 @@ SHA-256 and image digest against the build record. Dispose of the VM afterward.
 
 ### Starter self-test
 
-Run the starter's `./check` only in a guest with sh, Git, jq and GNU tar.
-It uses disposable repositories and local stand-ins for external tools.
+Run the starter's `./check` only in a guest. It uses disposable repositories
+and stand-ins for external tools. Build this image once. Run the examples
+from the starter root in a shell with `pipefail`.
 
-- **Working edits.** Use the live editing example with `PROJECT` replaced by
-  `project-starter`. Run `./check` in the guest at `/workspace`. It reads the
-  actual files, including unstaged edits. Report which files differ from HEAD.
-- **Committed revision.** Build the test image once, then stream the exact
-  commit into an offline container. This excludes all uncommitted changes.
-  From the starter root, use a shell with `pipefail` so archive errors propagate.
+```sh
+printf '%s\n' 'FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf' \
+  'RUN apk add --no-cache git jq tar' | docker build -q -t project-starter-check -
+```
+
+**Working edits.** This reads the checkout, including unstaged edits. Check
+for private inputs before mounting it. All test writes go to guest storage.
+
+```sh
+git status --short
+docker run --rm --network none --read-only --user 65534:65534 \
+  --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,exec,size=512m -e HOME=/tmp \
+  --mount "type=bind,src=$PWD,dst=/workspace,readonly" --workdir /workspace \
+  project-starter-check sh ./check
+```
+
+**Committed revision.** This excludes all uncommitted changes. Record the
+printed SHA with the result.
 
 ```sh
 (
   set -e -o pipefail
-  printf '%s\n' 'FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf' \
-    'RUN apk add --no-cache git jq tar' | docker build -q -t project-starter-check -
   revision=$(git rev-parse --verify HEAD)
   printf 'Testing %s\n' "$revision"
   git archive "$revision" | docker run --rm -i --network none --read-only --user 65534:65534 \

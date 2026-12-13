@@ -61,7 +61,8 @@ FILENAME!=ARGV[1] {
 /^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]*\[/ {
     # Ticking a task needs a commit, which invalidates the review it would record.
     task=tolower($0)
-    if (task ~ /(^|[^[:alnum:]_])\.\/flow[[:space:]]+[a-z0-9-]+[[:space:]]+ready([^[:alnum:]_-]|$)/ ||
+    if (task ~ /(^|[^[:alnum:]_])\.\/flow[[:space:]]+[^[:space:]]+[[:space:]]+ready([^[:alnum:]_-]|$)/ ||
+        task ~ /(^|[[:space:]])run[[:space:]]+`?(\.\/flow|adversarial-review)`?[[:space:].!]*$/ ||
         task ~ /(^|[^[:alnum:]_])(adversarial|independent|final)[[:space:]]+review([^[:alnum:]_-]|$)/)
         error("Review and ./flow follow AGENTS.md and are never tasks. Remove: " $0)
     if (!sub(/^[[:space:]]*-[[:space:]]+\[[xX]\][[:space:]]+/, "") || !NF)
