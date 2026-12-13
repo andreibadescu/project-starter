@@ -6,7 +6,7 @@ starter=$PWD
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export HOME=$tmp GIT_CONFIG_NOSYSTEM=1
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_CONFIG_GLOBAL
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_CONFIG_GLOBAL GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 expect_failure() {
     if "$@" >/dev/null 2>&1; then echo "Unexpected success: $*" >&2; exit 1; fi
 }
@@ -41,18 +41,23 @@ cat > "$tmp/codex" <<'STUB'
 set -eu
 [ "$1 $2 $3 $4 $5 $6 $7" = '-a never exec --ephemeral --sandbox read-only --output-last-message' ]
 case "$9" in *"git diff $EXPECTED_BASE $(git rev-parse HEAD)"*) ;; *) exit 1 ;; esac
+echo 'Verbose discovery log' >&2
 echo "$VERDICT ${REVIEW_SHA:-$(git rev-parse HEAD)}" > "$8"
 if [ -n "${DIRTY:-}" ]; then touch surprise; fi
+exit "${REVIEW_EXIT:-0}"
 STUB
 chmod +x "$tmp/codex"
 export PATH="$tmp:$PATH" VERDICT=PASS EXPECTED_BASE=$(git hash-object -t tree /dev/null)
-./review ROOT 'First version'
+./review ROOT 'First version' > "$tmp/report" 2> "$tmp/log"
+test "$(cat "$tmp/report")" = "PASS $base"
+expect_failure grep -q 'Verbose discovery log' "$tmp/log"
 expect_failure ./review "$base" 'Empty diff'
 echo Updated >> README.md
 expect_failure ./review ROOT 'Dirty tree'
 git commit -qam update
 export EXPECTED_BASE=$base
-./review "$base" 'Update docs'
+./review "$base" 'Update docs' >/dev/null
+expect_failure env REVIEW_EXIT=1 ./review "$base" 'Crashed despite PASS'
 export DIRTY=yes
 expect_failure ./review "$base" 'Changed during review'
 unset DIRTY
@@ -71,27 +76,37 @@ cat > msb <<'STUB'
 #!/bin/bash
 set -eu
 [[ $2 == --local ]]
-case "$1 $*" in
+case "$*" in
     "create "*)
         [[ $* == *"--deployment-profile multi-tenant --net public "* ]]
-        [[ $* != *--mount* && $* != *--volume* ]] ;;
-    *starter-draft*) printf 'Approved idea\n' ;;
+        [[ $* != *--mount* && $* != *--volume* && $* != *--port* ]] ;;
+    "stop --local starter-demo") touch "$HOME/stopped" ;;
+    *starter-draft*) cat "$HOME/draft" ;;
     *id_ed25519.pub*) cat "$HOME/key.pub" ;;
-    *"tar -xf"*) tar -tf - > "$HOME/manifest" ;;
-    *"cat > /opt/starter/BRIEF.md"*) cat > "$HOME/received" ;;
-    *'guest.sh setup new starter-demo'|*'guest.sh init') ;;
+    *"tar -xf"*) mkdir "$HOME/payload"; tar -xf - -C "$HOME/payload" ;;
     *) exit 1 ;;
 esac
 STUB
 chmod +x msb
 ssh-keygen -q -t ed25519 -N '' -C starter-demo -f "$tmp/key"
+printf '%08192d\nmore' 0 > draft
+expect_failure "$starter/dev" brief
+printf 'Title\033bad' > draft
+expect_failure "$starter/dev" brief
+printf 'Approved idea\n\n' > draft
 "$starter/dev" new demo --from draft >/dev/null
+test -f stopped
 cmp key.pub projects/demo/github.pub
-cmp received projects/demo/BRIEF.md
-grep -qx 'Approved idea' received
+cmp draft projects/demo/BRIEF.md
+cmp draft payload/BRIEF.md
 test "$(ls -A projects/demo | wc -l)" -eq 2
-test "$(wc -l < manifest)" -eq 7
-grep -qx 'template/review' manifest
+test "$(find payload -type f | wc -l)" -eq 8
+test -x payload/template/review
+test ! -e payload/idea.md
+"$starter/dev" key demo > printed
+cmp key.pub printed
+echo changed > projects/demo/github.pub
+expect_failure "$starter/dev" key demo
 expect_failure "$starter/dev" new demo
 expect_failure "$starter/dev" new ../escape
 echo 'CLI handoff smoke test passed.'

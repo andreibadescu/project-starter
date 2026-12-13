@@ -3,36 +3,39 @@ set -euo pipefail
 umask 077
 usage() {
     cat <<'HELP'
-dev idea [DRAFT]                     Brainstorm or resume (default draft)
-dev brief [DRAFT]                    Preview the approved brief
-dev new NAME [OWNER/REPO] [--from DRAFT]   Create a project VM and deploy key
-dev connect NAME OWNER/REPO          Register the displayed key in GitHub first
-dev key NAME                         Show the VM's public key
-dev code NAME                        Start a fresh Codex development chat
-dev open|stop|destroy NAME           Shell, shut down or remove a VM
+./dev idea [DRAFT]                     Brainstorm or resume (default draft)
+./dev brief [DRAFT]                    Preview the approved brief
+./dev new NAME [OWNER/REPO] [--from DRAFT]
+./dev connect NAME OWNER/REPO          Link one GitHub repository
+./dev key NAME                         Check and print the deploy public key
+./dev code NAME                        Start a fresh Codex development chat
+./dev open|stop|destroy NAME           Shell, shut down or remove a VM
+./dev smoke                            Test a disposable VM and its tools
 HELP
 }
 fail() { echo "$*" >&2; exit 1; }
-name_ok() { [[ $1 =~ ^[a-z0-9][a-z0-9-]{0,47}$ ]] || fail 'Use a short lowercase name with digits or hyphens.'; }
-repo_ok() { [[ $1 =~ ^[a-zA-Z0-9][a-zA-Z0-9-]*/[a-zA-Z0-9_][a-zA-Z0-9._-]*$ && $1 != *.git ]] || fail 'Use OWNER/REPO without .git.'; }
+valid_name() { [[ $1 =~ ^[a-z0-9][a-z0-9-]{0,47}$ ]] || fail 'Use a short lowercase name with digits or hyphens.'; }
 case ${1-} in ''|-h|--help|help) usage; exit 0 ;; esac
 action=$1; shift
-case "$action" in idea|brief) if [[ $# == 0 ]]; then set -- draft; fi ;; esac
+case "$action:$#" in idea:0|brief:0) set -- draft ;; smoke:0) set -- smoke ;; smoke:*) exit 2 ;; esac
 [[ $# -ge 1 ]] || { usage >&2; exit 2; }
 name=$1; shift
-name_ok "$name"
+valid_name "$name"
 vm=starter-$name
-here=$(cd -P "$(dirname "$0")" && pwd)
+here=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
 folder=${PROJECT_HOME:-"$HOME/Projects"}/$name
-repo= source_name=
+repo= draft=
 case "$action" in
     new|connect)
-        if [[ $# -gt 0 && $1 != --from ]]; then repo=$1; repo_ok "$repo"; shift; fi
-        if [[ $action == new && $# == 2 && $1 == --from ]]; then
-            source_name=$2; name_ok "$source_name"; shift 2
+        if [[ $# -gt 0 && $1 != --from ]]; then
+            repo=$1; shift
+            [[ $repo =~ ^[a-zA-Z0-9][a-zA-Z0-9-]*/[a-zA-Z0-9_][a-zA-Z0-9._-]*$ && $repo != *.git ]] || fail 'Use OWNER/REPO without .git.'
         fi
-        if [[ $action == connect && -z $repo ]]; then fail 'Missing OWNER/REPO.'; fi ;;
-    idea|brief|key|code|open|stop|destroy) ;;
+        if [[ $action == new && $# == 2 && $1 == --from ]]; then
+            draft=$2; valid_name "$draft"; shift 2
+        fi
+        [[ $action == new || -n $repo ]] || fail 'Missing OWNER/REPO.' ;;
+    idea|brief|key|code|open|stop|destroy|smoke) ;;
     *) usage >&2; exit 2 ;;
 esac
 [[ $# == 0 ]] || { usage >&2; exit 2; }
@@ -43,6 +46,24 @@ local_vm() {
         MSB_CONFIG_PATH="$here/msb.json" msb "$cmd" --local "$@"
 }
 guest() { local_vm exec --env HOME=/root "$vm" -- bash /opt/starter/guest.sh "$@"; }
+
+# Clean up only resources created by this invocation. Existing sessions stay up.
+started= pending= tmp=
+cleanup() {
+    if [[ -n $tmp ]]; then rm -rf "$tmp"; fi
+    if [[ -n $pending ]]; then rmdir "$folder" 2>/dev/null || true; fi
+    if [[ -n $started ]]; then local_vm stop "$vm" || echo "Check $vm with msb ls." >&2; fi
+}
+trap cleanup EXIT
+brief() {
+    tmp=$(mktemp -d)
+    local f=$tmp/BRIEF.md
+    local_vm exec --no-stdin --no-tty "starter-$1" -- sh -ec \
+        'f=/idea/BRIEF.md; test -f "$f" && test ! -L "$f" || exit 1; head -c 8193 "$f"' |
+        head -c 8193 > "$f" || fail 'No approved brief. Finish the idea session first.'
+    [[ $(wc -c < "$f") -le 8192 ]] && LC_ALL=C grep -q '[^[:space:]]' "$f" || fail 'Expected a nonempty brief up to 8 KiB.'
+    LC_ALL=C tr -d '\000-\010\013-\037\177' < "$f" | cmp -s - "$f" || fail 'Unexpected control characters in brief.'
+}
 provision() {
     local f files=(guest.sh) memory=6G disk=40G
     if [[ $action == idea ]]; then
@@ -53,63 +74,59 @@ provision() {
     for f in "${files[@]}"; do
         [[ -f $here/$f && ! -L $here/$f ]] || fail "Missing or linked starter file: $f"
     done
-    local_vm create --name "$vm" --cpus 4 --memory "$memory" --root-disk "flat:$disk,clone=auto" \
-        --deployment-profile multi-tenant --net public docker.io/library/node:24-bookworm-slim
+    [[ -z $draft ]] || files+=(-C "$tmp" BRIEF.md)
+    local opts=(--cpus 4 --memory "$memory" --root-disk "flat:$disk,clone=auto"
+        --deployment-profile multi-tenant --net public docker.io/library/node:24-bookworm-slim)
+    local launch=()
+    if [[ $action == smoke ]]; then
+        launch=(run --env HOME=/root "${opts[@]}")
+    else
+        local_vm create --name "$vm" "${opts[@]}"
+        started=yes
+        launch=(exec --env HOME=/root "$vm")
+    fi
     COPYFILE_DISABLE=1 tar -C "$here" -cf - "${files[@]}" |
-        local_vm exec "$vm" -- sh -ec 'mkdir /opt/starter && tar -xf - -C /opt/starter'
-    guest setup "$action" "$vm"
-}
-brief() {
-    local text LC_ALL=C
-    text=$(local_vm exec --no-stdin --no-tty "starter-$1" -- sh -ec \
-        'f=/idea/BRIEF.md; test -f "$f" && test ! -L "$f" || exit 1; head -c 8193 "$f"' |
-        head -c 8193 | LC_ALL=C tr -d '\000-\010\013-\037\177') || fail 'No approved brief. Finish the idea session first.'
-    [[ $text =~ [^[:space:]] && ${#text} -le 8192 ]] || fail 'Expected a short nonempty brief (max 8 KiB).'
-    printf '%s\n' "$text"
+        local_vm "${launch[@]}" -- bash -ec \
+            'mkdir -p /opt; mkdir /opt/starter; tar -xf - -C /opt/starter; exec bash /opt/starter/guest.sh setup "$@"' \
+            setup "$action" "$vm" "$repo"
 }
 public_key() {
     local pub
     pub=$(local_vm exec --no-stdin --no-tty "$vm" -- cat /root/.ssh/id_ed25519.pub | head -c 256)
-    [[ $pub =~ ^ssh-ed25519\ ([A-Za-z0-9+/]{68})\ $vm$ ]] || fail 'Invalid or missing public key.'
+    [[ $pub =~ ^ssh-ed25519\ [A-Za-z0-9+/]{68}\ $vm$ ]] || fail 'Invalid or missing public key.'
+    if [[ $action != new ]]; then
+        printf '%s\n' "$pub" | cmp -s - "$folder/github.pub" || fail 'Missing or changed public key. Check your project folder before granting access.'
+    fi
     printf '%s\n' "$pub"
 }
 connect() {
     echo "Add this deploy key at https://github.com/$repo/settings/keys/new"
     echo 'Select Allow write access only if this VM should push.'
-    public_key
-    read -r -p "After saving, press Return to connect (or Ctrl-C and retry with dev connect $name $repo). " _
+    printf '%s\n' "$1"
+    read -r -p "After saving, press Return to connect (retry with ./dev connect $name $repo). " _
     guest connect "$repo"
 }
 case "$action" in
     idea)
         if ! local_vm inspect "$vm" >/dev/null 2>&1; then provision; fi
         guest idea
-        echo "Preview with dev brief $name. Start separately with dev new NAME --from $name." ;;
-    brief) brief "$name" ;;
+        echo "Preview with ./dev brief $name. Start separately with ./dev new NAME --from $name." ;;
+    brief) brief "$name"; cat "$tmp/BRIEF.md" ;;
     new)
-        [[ $name != "$source_name" ]] || fail 'Use different names for the draft and development VMs.'
+        [[ $name != "$draft" ]] || fail 'Use different names for the draft and development VMs.'
         [[ ! -e $folder && ! -L $folder ]] || fail "Keeping existing folder $folder."
-        if [[ -n $source_name ]]; then approved=$(brief "$source_name"); fi
+        if [[ -n $draft ]]; then brief "$draft"; fi
         mkdir -p "$(dirname "$folder")"
-        mkdir "$folder"
-        trap 'rmdir "$folder" 2>/dev/null || true' EXIT
+        mkdir "$folder"; pending=yes
         provision
         pub=$(public_key)
         printf '%s\n' "$pub" > "$folder/github.pub"
-        trap - EXIT
+        pending=
+        if [[ -n $draft ]]; then cp "$tmp/BRIEF.md" "$folder/"; fi
         echo "Public key saved in $folder/github.pub"
-        if [[ -n $source_name ]]; then
-            printf '%s\n' "$approved" > "$folder/BRIEF.md"
-            local_vm exec "$vm" -- sh -ec 'cat > /opt/starter/BRIEF.md' < "$folder/BRIEF.md"
-        fi
-        if [[ -n $repo ]]; then
-            connect
-        else
-            guest init
-            echo "For GitHub, run dev connect $name OWNER/REPO with an empty repo."
-        fi
-        echo "Start with dev code $name or enter Linux with dev open $name." ;;
-    connect) connect ;;
+        if [[ -n $repo ]]; then connect "$pub"; fi
+        echo "Start with ./dev code $name or enter Linux with ./dev open $name." ;;
+    connect) pub=$(public_key); connect "$pub" ;;
     key) public_key ;;
     code) guest code ;;
     open) local_vm exec --env HOME=/root "$vm" -- bash -c 'cd /work 2>/dev/null || cd /idea 2>/dev/null || cd /root || exit 1; exec bash -i' ;;
@@ -119,4 +136,5 @@ case "$action" in
         read -r -p "Revoke any deploy key and back up work first. Type $vm to delete the stopped VM: " answer
         [[ $answer == "$vm" ]] || exit 1
         local_vm rm "$vm" ;;
+    smoke) provision ;;
 esac
