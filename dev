@@ -1,0 +1,51 @@
+#!/bin/sh
+set -eu
+
+usage() {
+    echo 'Usage: ./dev new NAME [OWNER/REPO] | ./dev open|stop|destroy NAME' >&2
+    exit 2
+}
+case "${1-}:$#" in
+    new:2|open:2|stop:2|destroy:2) ;;
+    new:3)
+        case "$3" in
+            *[!a-zA-Z0-9_./-]*|*/*/*|/*|*/|.*|*/.*|-*|*/-*) usage ;;
+            */*) ;;
+            *) usage ;;
+        esac ;;
+    *) usage ;;
+esac
+case "$2" in ''|-*|*[!a-z0-9-]*) usage ;; esac
+vm=starter-$2
+here=$(cd -P "$(dirname "$0")" && pwd)
+command -v msb >/dev/null || {
+    echo 'Install the local microsandbox CLI first. See README.md.' >&2
+    exit 1
+}
+
+# Ignore saved user defaults and inherited credentials in the environment.
+local_vm() {
+    action=$1
+    shift
+    env -i HOME="$HOME" PATH="$PATH" TERM="${TERM:-xterm}" \
+        MSB_CONFIG_PATH="$here/msb.json" msb "$action" --local "$@"
+}
+
+case "$1" in
+    new)
+        setup=$(cat "$here/guest.sh")
+        local_vm create --name "$vm" --cpus 4 --memory 6G --root-disk flat:40G,clone=auto \
+            --deployment-profile multi-tenant --net public docker.io/library/node:24-bookworm-slim
+        local_vm exec --env HOME=/root "$vm" -- bash -ec "$setup" setup "${3-}"
+        ;;
+    open)
+        local_vm exec --env HOME=/root "$vm" -- bash -c 'cd /work || cd /root; exec bash -i'
+        ;;
+    stop) local_vm stop "$vm" ;;
+    destroy)
+        [ -t 0 ] || { echo "Use an interactive terminal to delete a VM." >&2; exit 1; }
+        printf 'Permanently delete %s and all unpushed work? Type %s to confirm: ' "$vm" "$vm" >&2
+        IFS= read -r answer && [ "$answer" = "$vm" ] || exit 1
+        local_vm rm "$vm"
+        ;;
+esac

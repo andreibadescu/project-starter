@@ -1,9 +1,5 @@
-# Only the starter, its defaults and project templates belong in this repository.
-/*
-!/.gitignore
-!/PREFERENCES.md
-!/README.md
-!/VERSION
-!/check
-!/start
-!/template/
+.DS_Store
+.env
+.env.*
+*.pem
+*.key
