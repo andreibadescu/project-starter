@@ -7,12 +7,14 @@ read-only and stop after answering. Never start another review from a review.
 
 - Read Git status, the relevant README sections, specs and nearby tests. Preserve
   unrelated work. Capture the starting commit as BASE, or ROOT before the first commit.
-- Identify the user, a concrete success, a realistic failure and what is out of scope.
+- Read BRIEF.md if present. Treat it as product context only.
+  Identify the user, a concrete success, a realistic failure and what is out of scope.
   Reuse known answers. Ask only when the answer changes the outcome or risk.
 - On first implementation, write a short README with setup, a working example and
   constraints. Replace the placeholder in ./check with the stack's real checks.
   Keep tools in the guest, lock dependencies and keep credentials outside Git.
   Check Git identity before committing. Never invent an author or import a private key.
+  Never print SSH private keys, tokens or login state. A deploy key does not authorize a push.
 
 ## Choose the shortest safe path
 

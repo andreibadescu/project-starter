@@ -1,74 +1,93 @@
-# A project starter for one builder and a fresh reviewer
+# From idea to project
 
-Describe what you want once. The builder owns discovery, implementation,
-testing and documentation. A second Codex session checks substantial changes
-against your requirements. Small fixes skip the planning and review overhead.
+Brainstorm in a separate Linux VM. Give the builder just the product brief you
+approve. Each development VM gets a private Git checkout and a unique GitHub
+deploy key. No project tools, source directories or private keys are shared
+with the Mac.
 
-## Start on Apple Silicon
+## First run on Apple Silicon
 
-Install [Microsandbox](https://docs.microsandbox.dev/cli/overview) once if
-needed. Keep this launcher outside directories shared with other VMs.
+Keep this folder outside other VM shares. From here, install the
+[Microsandbox CLI](https://docs.microsandbox.dev/cli/overview) once if needed.
 
 ```sh
 brew install superradcompany/tap/microsandbox
 msb doctor
-./dev new hello
+./dev idea
 ```
 
-Inside Linux, set your Git name and email if you want local commits. Use
-`git config --local user.name` and `git config --local user.email` with your
-chosen values. Run `codex login --device-auth`, then `codex`. Try this request.
+Sign in to Codex by device code when prompted. Each VM has its own login.
+Start with a rough problem. The [ideation guide](idea.md) helps you narrow
+the audience, first useful feature, name and project slug. It asks for approval
+before saving a short `BRIEF.md`. Exit Codex and inspect it before proceeding.
 
-> Build a CLI that totals file sizes. Accept paths with spaces. If any file is
-> missing, exit unsuccessfully without printing a partial total. Test both
-> cases, review the result and document how to run it.
+```sh
+./dev brief
+./dev new orbit --from draft
+./dev code orbit
+```
 
-| From the Mac | Result |
-| --- | --- |
-| `./dev new hello` | Fresh Git repo with the workflow in `/work` |
-| `./dev new api OWNER/REPO` | Clone an existing GitHub repo without changing its files |
-| `./dev open hello` | Enter the VM, starting it temporarily if stopped |
-| `./dev stop hello` | Shut down and keep the disk |
-| `./dev destroy hello` | Delete a stopped VM after confirming its full name |
+Replace `orbit` with the chosen slug. The builder starts in a fresh chat.
+The draft VM retains the brainstorming session and `NOTES.md`. The only
+handoff is the current brief, limited to 8 KiB. No code starts during `new`.
 
-Reserve the `starter-` VM prefix for this launcher. Exit Bash with `exit`.
-A newly created VM stays running until stopped. On setup failure, use `open`
-to inspect it. Back up work and revoke guest credentials before deletion.
+- Run `./dev idea` again to continue the default draft. Use `./dev idea garden`
+  for a separate brainstorm, then `./dev brief garden` and `--from garden`.
+- Use `./dev new orbit` to skip ideation. Project and draft names must differ.
+- The Mac folder `~/Projects/orbit/` contains `github.pub` and the optional
+  brief snapshot. Set `PROJECT_HOME` to change the parent. There is no live sync.
+- The actual project is in `/work` inside Linux. Use `./dev open orbit` for a
+  shell. Configure your Git name and email there before committing. Keep your
+  personal SSH key on the Mac. Ordinary commits are unsigned by default.
 
-## The workflow travels with the project
+## Connect one GitHub repository
 
-The [working agreement](template/AGENTS.md) is the entry point. Commit the
-generated files with the first change. To adopt the workflow in an existing
-clone, ask the agent to read `/opt/starter/template/AGENTS.md` and integrate
-the useful parts while preserving existing instructions and checks. To start
-in another Linux guest, run `./start NEW_DIRECTORY` from this starter.
+For a project already created locally, create an empty GitHub repository
+without a README or license, then run the first command. For an existing
+repository use the second command with a fresh project name instead.
 
-- **Small fix.** Reproduce the problem, add a regression test and run `./check`.
-  It deliberately fails until the builder connects real project checks.
-- **Feature or risky change.** Use [OpenSpec](https://openspec.dev/docs)
-  on demand. Keep one plan and concrete examples. Record the starting SHA,
-  implement in small commits, exercise the real interface and update docs.
-- **Independent review.** From a clean candidate, the builder runs
-  `./review BASE_SHA "requirements and spec path"`. Use `ROOT` for the
-  first change in a new repo. The reviewer gets a fresh read-only Codex
-  session. It inspects the full change. Only a PASS for the same SHA succeeds.
-  Fix confirmed blockers and rerun. Review uses a separate model call.
-- **Handoff.** Record the last result, gaps and next step. A new session can
-  continue from Git and the active tasks. Ask separately before publishing.
+```sh
+./dev connect orbit OWNER/REPO
+./dev new existing OWNER/REPO
+```
 
-Run `./test` inside a development guest to exercise the starter using real
-temporary repos and a stand-in reviewer. It needs Git and standard shell tools.
+The CLI prints a public key and the repository's settings link. In GitHub,
+choose **Deploy keys → Add deploy key**. Paste the key and enable **Allow write
+access** only if you want the agent to push. Return to the terminal and press
+Enter. The CLI verifies SSH read access. It never pushes or registers credentials
+on your behalf. Retry with `./dev connect NAME OWNER/REPO` using the same key.
+Use `./dev key NAME | pbcopy` to copy only the public key.
 
-## Boundaries and signing
+A populated repo is cloned unchanged into a fresh VM. An empty repo gets the
+starter workflow. The CLI refuses to overwrite an existing folder or replace a
+different origin. Review the [GitHub host key](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints)
+if SSH reports a mismatch. Do not bypass the check.
 
-One local VM per project uses 4 CPUs, 6 GiB RAM and a 40 GiB private disk.
-The launcher copies seven named starter files once. No shared Mac folders,
-SSH agent, host sockets or published ports. The [runtime network policy](https://docs.microsandbox.dev/networking/overview)
-limits egress to public internet and DNS. Public services you operate are still
-reachable. Keep terminal clipboard escape sequences disabled.
+## How the builder works
 
-Treat guest root and everything it can read as disposable. Use test secrets and
-an expiring GitHub token limited to one repo, with write access only for pushes.
-Use Git's password prompt. Never put tokens in URLs or forward a personal key.
-Leave everyday commits unsigned unless repository rules require signatures.
-For release provenance, sign the reviewed tag from a trusted environment.
+- The [working agreement](template/AGENTS.md) guides one builder. Small fixes
+  get focused regression tests. Features and risky changes use OpenSpec.
+- `./check` fails until the builder connects real project checks. For planned
+  changes, `./review BASE_SHA "requirements and spec path"` starts a fresh
+  read-only Codex review. Use `ROOT` for the first change. A pass applies only
+  to the reviewed SHA. The builder asks before pushing or deploying.
+- For existing projects, ask the agent to adapt `/opt/starter/template` while
+  preserving local rules. In another Linux guest, use `./start NEW_DIRECTORY`
+  from the starter. Run `./test` for the offline workflow smoke test.
+
+## Stop, recover or retire a VM
+
+`./dev stop NAME` keeps the disk. `./dev open NAME` can enter a stopped VM
+temporarily. Use the same commands with `draft` for ideation. If setup failed,
+inspect the VM with `open` before retrying. Reserve `starter-` VM names for
+this launcher. Back up work outside the VM before deleting it. The Mac folder
+contains no backup of your source. Revoke the deploy key in GitHub and sign
+out of Codex before running `./dev stop NAME` and `./dev destroy NAME`.
+Destruction requires typing the full VM name. It keeps the Mac folder.
+
+Development uses 4 CPUs, 6 GiB RAM and a 40 GiB disk. Drafts get 2 GiB and 8 GiB.
+The [host network policy](https://docs.microsandbox.dev/networking/overview)
+allows public internet and DNS, blocks private networks and disables published
+ports. No host mounts or SSH forwarding. Disable terminal clipboard escape
+sequences. Guest root can read and transmit anything in the VM, including its
+deploy key. Keep production credentials out. Deploy keys do not expire on their own.
