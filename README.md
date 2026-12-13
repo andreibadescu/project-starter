@@ -39,6 +39,7 @@ test options. Keep discovery filters out of checks and production images.
 The default `runner=workspace` runs directly in that guest. Set
 `STARTER_WORKSPACE=1` only in its provisioning. The marker catches mistakes.
 Isolation comes from the guest. Never set it on the host to get past a failure.
+
 ### Live editing
 
 Use a trusted Linux development image with a non-root `dev` user that can edit
@@ -85,15 +86,27 @@ SHA-256 and image digest against the build record. Dispose of the VM afterward.
 
 ### Starter self-test
 
-Run this starter's own `./check` the same way, never on the host. It needs sh, Git,
-jq and GNU tar but no network. Build the image once, then stream a clean copy in:
+Run the starter's `./check` only in a guest with sh, Git, jq and GNU tar.
+It uses disposable repositories and local stand-ins for external tools.
+
+- **Working edits.** Use the live editing example with `PROJECT` replaced by
+  `project-starter`. Run `./check` in the guest at `/workspace`. It reads the
+  actual files, including unstaged edits. Report which files differ from HEAD.
+- **Committed revision.** Build the test image once, then stream the exact
+  commit into an offline container. This excludes all uncommitted changes.
+  From the starter root, use a shell with `pipefail` so archive errors propagate.
 
 ```sh
-printf '%s\n' 'FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf' \
-  'RUN apk add --no-cache git jq tar' | docker build -q -t project-starter-check -
-git archive HEAD | docker run --rm -i --network none --read-only --user 65534:65534 \
-  --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,exec,size=512m -e HOME=/tmp project-starter-check \
-  sh -c 'mkdir /tmp/s && cd /tmp/s && tar -x && ./check'
+(
+  set -e -o pipefail
+  printf '%s\n' 'FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf' \
+    'RUN apk add --no-cache git jq tar' | docker build -q -t project-starter-check -
+  revision=$(git rev-parse --verify HEAD)
+  printf 'Testing %s\n' "$revision"
+  git archive "$revision" | docker run --rm -i --network none --read-only --user 65534:65534 \
+    --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,exec,size=512m -e HOME=/tmp project-starter-check \
+    sh -c 'mkdir /tmp/s && cd /tmp/s && tar -x && ./check'
+)
 ```
 
 ## Preferences, backup and restore
@@ -137,12 +150,15 @@ content and test a fresh clone. Never publish this starter archive as the projec
 
 ## Configure and verify
 
-- For disposable checks from a trusted Docker client, set `runner` in
-  [check](template/check) to a preloaded `name@sha256:digest` with sh, tar,
-  toolchain and locked dependencies. This streams a disposable offline copy
-  without mounts. Git runs on the caller. Run `security`, `image` and `sbom` modes
-  in the guest, where Trivy and jq are provisioned, never on the host. For Unity
-  Editor and MCP, document the explicit `runner=native` exception.
+- Generated checks run directly in the configured environment. From v0.13.0,
+  replace any image digest in `runner` with `workspace` and pin that image in
+  guest provisioning. Old runner values fail explicitly. Reserve `native` for
+  documented host exceptions. All scans require `STARTER_WORKSPACE=1` in the guest.
+- Provision Trivy in the guest. `--offline-scan` limits dependency lookups.
+  Database updates can still use the network. For disconnected scans, preload
+  the required databases and checks, disable their updates in the guest and
+  refresh them regularly. Source scans require GNU tar. Image scans also need
+  jq and sha256sum or shasum.
 - Fill the three required commands in [quality](template/quality) after choosing the
   stack. Checks fail until configured. Document setup and a working example.
 - Keep Unity at the repo root or in `Game/`. Adjust ignore paths before importing a
@@ -164,13 +180,24 @@ For planned work, use one OpenSpec change and put observations in `tasks.md`.
 - PASS | Missing file | one missing path | exit 1, empty stdout
 ```
 
-Review the full diff. For a confirmed blocker add `- [ ] R1 Handle unreadable files`.
-Repair, retest, mark it complete, add R1 evidence and re-review the new commit.
-Escalate repeated failures or blockers left after R2. Run `./flow NAME ready REVIEWED_SHA`
-with the full passing commit ID. It includes `./check`. Append `security` or
-`image PATH.tar` as applicable. A pass never authorizes publishing or deploying.
+Review the full diff. Advisory feedback on drafts cannot clear a release.
+Keep final review and flow out of the checklist. For a confirmed blocker add
+`- [ ] R1 Handle unreadable files`. Repair, retest, mark it complete, add R1
+evidence and provide the previous result and IDs for re-review. Escalate
+repeated failures or blockers left after R2. After a final PASS for clean HEAD,
+run `./flow NAME ready REVIEWED_SHA` with the full commit ID. It includes
+`./check`. Append `security` or `image PATH.tar` as applicable. A pass never
+authorizes publishing or deploying.
+
+Record the verified SHA outside the checkout. Archive the change and commit
+that separately. From the project root, inspect
+`git diff --no-renames --name-only REVIEWED_SHA HEAD` and the full diff.
+Only expected archive moves and equivalent spec merges under `openspec/` qualify.
+Reopen the change and repeat review and verification for any other edits.
+The original flow needs the active change directory, so rerun it in a clean
+checkout of the verified SHA if needed.
 
 For releases, repeat documented setup and verification in a fresh checkout. Build
-each target from the reviewed commit. Record its ID, platform, archive SHA-256,
+each target from the verified commit before archival. Record its ID, platform, archive SHA-256,
 CycloneDX inventory and registry digest together. The scan verifies the supplied
 archive. It cannot prove which commit built it. Confirm the deployment separately.

@@ -30,19 +30,25 @@ or commit it. Defaults grant no permissions.
 ## Planned changes
 
 1. Read `openspec/config.yaml`. Commit one plan before or with implementation.
-   Review and `./flow` are steps 2 and 3, never tasks. Start at the first open
+   Final review and `./flow` are steps 2 and 3, never tasks. Start at the first open
    task. Verify each scenario, update docs and record evidence.
 2. Commit intended changes locally. The owner explicitly asks for one independent
    [review](.agents/skills/adversarial-review/SKILL.md) per planned change, in a fresh
-   read-only subagent or session, on a different model when available. Pass only
-   scope, acceptance criteria, base and candidate SHA. If that is impossible, ask
-   before any self-review. Add specialist input only for specific risks.
-   Batch blockers into R1, fix, retest, commit and recheck. Allow R2 once.
-   Escalate unresolved blockers. New commits invalidate review.
-3. Only after a review result with `Verdict: PASS` for HEAD, run
-   `./flow NAME ready REVIEWED_SHA` with the full SHA and the applicable
-   README scan. This includes `./check`. Report gaps. Review Markdown manually
-   without OpenSpec CLI. Archive verified specs at closure and inspect the diff.
+   read-only subagent or session, on a different model when available. Send
+   only scope, acceptance criteria, base (empty tree for the first commit) and
+   candidate SHA. Ask before self-review if independent review is impossible.
+   Add specialist input only for specific risks. Batch blockers into R1, fix,
+   retest and commit. Include the prior result and blocker IDs on recheck.
+   Allow R2 once, then escalate unresolved blockers.
+3. Require `Scope: final` and `Verdict: PASS` for clean HEAD. New commits
+   invalidate that verdict. Run `./flow NAME ready REVIEWED_SHA` with the full
+   SHA and applicable scan. It includes `./check`. Report gaps. Review Markdown
+   manually without OpenSpec CLI.
+4. Record the verified SHA outside the checkout before archiving. Commit the
+   archive separately. Inspect `git diff --no-renames REVIEWED_SHA HEAD`.
+   Only expected moves and equivalent spec merges under `openspec/` qualify as
+   housekeeping. Reopen and re-review other changes. Use the verified SHA for
+   any authorized release.
 
 ## Resume
 

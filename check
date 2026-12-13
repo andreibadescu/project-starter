@@ -36,6 +36,7 @@ done
 expect_exit 0 "$root/start" web --help
 cmp "$tmp/help" "$tmp/output"
 for word in game web cli infra general --link --no-hook; do grep -Fq -e "$word" "$tmp/help"; done
+grep -Fq 'public preferences' "$tmp/help"
 grep -Eqx '[0-9]+[.][0-9]+[.][0-9]+' "$root/VERSION" || fail 'VERSION must be MAJOR.MINOR.PATCH'
 expect_exit 2 "$root/start" cli --no-hook
 expect_exit 2 "$root/start" cli unexpected --oops
@@ -97,7 +98,7 @@ echo 'OK  project exclusions and repository isolation'
 [ "$(for f in "$tmp"/*.questions; do tail -n 1 "$f"; done | sort -u | wc -l)" -eq 5 ]
 echo 'OK  profile-specific discovery in the README'
 
-# Back up a private starter locally, then confirm clones recover its defaults without app history.
+# Back up the starter locally, then confirm clones recover its defaults without app history.
 (
     cd "$tmp"
     mkdir "old starter"
@@ -138,7 +139,7 @@ echo 'OK  profile-specific discovery in the README'
     test -x 'restored app/.git/hooks/pre-commit'
     test -z "$(git -C 'restored app' status --porcelain)"
 )
-echo 'OK  separate private preference backup, clean project clone and moved starter relink'
+echo 'OK  separate preference backup, clean project clone and moved starter relink'
 
 expect_exit 2 "$root/start" unknown unused
 [ ! -e unused ]
@@ -245,32 +246,35 @@ echo 'OK  project checks catch incorrect output and failing exit status'
 # Drive a planned change with no network or developer-specific OpenSpec installation.
 mkdir -p "$tmp/bin"
 export PATH="$tmp/bin:$PATH"
-# Verify the container handoff using a local stand-in and the disposable fixture only.
-cat > "$tmp/bin/docker" <<'STUB'
-#!/bin/sh
-set -eu
-echo docker >> "$HOME/docker.calls"
-if [ "$1 $2" = 'image inspect' ]; then
-    [ "$3" = "local/dev@sha256:$(printf '%064d' 0)" ] || exit 32
-    [ "${NO_IMAGE:-}" != yes ] || exit 1
-    exit 0
-fi
-[ "${DOCKER_FAIL:-}" != yes ] || exit 33
-for flag in '--pull=never' '--network none' '--read-only' '--user 65534:65534' '--cap-drop ALL' '--security-opt no-new-privileges' '--tmpfs /tmp:rw,exec,nosuid,nodev,size=1g,mode=1777' '--entrypoint /bin/sh'; do
-    case " $* " in *" $flag "*) ;; *) echo "Missing $flag"; exit 46 ;; esac
+# A removed image runner must never fall back to local execution, even in a guest.
+for tool in docker tkr rtk; do
+    printf '%s\n' '#!/bin/sh' 'echo unexpected >> "$HOME/unexpected.calls"' 'exit 85' > "$tmp/bin/$tool"
+    chmod +x "$tmp/bin/$tool"
 done
-case " $* " in *' --mount '*|*' -v '*|*' --privileged '*) exit 47 ;; esac
-while [ "$1" != -ec ]; do shift; done
-[ "$3" = sh ] && [ "$4" = fast ]
-cd "$(mktemp -d "$HOME/runner.XXXXXXXX")"
-tar -xf -
-[ -x hello ] && [ -f quality ] && [ -f 'test file' ] || exit 48
-for path in .git .local PREFERENCES.md .env .env.example sub/test.key sub/hidden.pem .artifacts .env-dir sub/.env sub/kubeconfig talosconfig secrets.tfvars local.tfstate; do
-    [ ! -e "$path" ] || exit 49
+for runner in dev:latest "local/dev@sha256:$(printf '%064d' 0)"; do
+    set_runner "$runner"
+    expect_exit 2 env STARTER_WORKSPACE=1 ./check
+    grep -q 'Unsupported runner' "$tmp/output"
 done
-sh ./quality "$4"
-STUB
-chmod +x "$tmp/bin/docker"
+
+# Even a native exception cannot run scanners outside the guest.
+for runner in native workspace; do
+    set_runner "$runner"
+    for mode in security image sbom; do
+        set -- "$mode"
+        if [ "$mode" != security ]; then set -- "$mode" hello; fi
+        expect_exit 2 ./check "$@"
+        grep -q 'Run scans.*STARTER_WORKSPACE=1' "$tmp/output"
+        expect_exit 2 env STARTER_WORKSPACE=0 ./check "$@"
+        grep -q 'Run scans.*STARTER_WORKSPACE=1' "$tmp/output"
+    done
+done
+echo 'OK  retired image runners rejected and all scan modes require guest provisioning'
+
+set_runner workspace
+expect_exit 2 env STARTER_WORKSPACE=0 ./check style
+grep -q STARTER_WORKSPACE "$tmp/output"
+export STARTER_WORKSPACE=1
 mkdir -p sub/.env .env-dir .artifacts .local
 touch .local/private PREFERENCES.md
 touch sub/.env/secret .env-dir/secret sub/kubeconfig talosconfig secrets.tfvars local.tfstate
@@ -278,32 +282,9 @@ git add -f sub/.env/secret sub/kubeconfig talosconfig secrets.tfvars local.tfsta
 expect_exit 2 ./check
 grep -q 'Tracked files match' "$tmp/output"
 git rm -q --cached sub/.env/secret sub/kubeconfig talosconfig secrets.tfvars local.tfstate .local/private PREFERENCES.md
-touch .env .env.example sub/test.key sub/hidden.pem .artifacts/sample 'test file'
+touch .env.example
 git add hello quality .env.example
-set_runner dev:latest
-expect_exit 2 ./check
-set_runner "local/dev@sha256:$(printf '%064d' 0)"
-export NO_IMAGE=yes
-expect_exit 2 env STARTER_WORKSPACE=1 ./check
-grep -q 'preload' "$tmp/output"
-unset NO_IMAGE
-expect_exit 0 ./check
-export DOCKER_FAIL=yes
-expect_exit 33 ./check
-unset DOCKER_FAIL
-rm -r .artifacts .local PREFERENCES.md sub 'test file' .env .env-dir talosconfig secrets.tfvars local.tfstate
-echo 'OK  pinned runner, isolation flags, source selection and no native fallback'
-
-# Simulate provisioning in an existing guest. Neither exploration filter belongs in checks.
-set_runner workspace
-rm "$tmp/docker.calls"
-for tool in tkr rtk; do
-    printf '%s\n' '#!/bin/sh' 'echo filter >> "$HOME/filter.calls"' 'exit 85' > "$tmp/bin/$tool"
-    chmod +x "$tmp/bin/$tool"
-done
-expect_exit 2 env STARTER_WORKSPACE=0 ./check style
-grep -q STARTER_WORKSPACE "$tmp/output"
-export STARTER_WORKSPACE=1
+rm -r .artifacts .local PREFERENCES.md sub .env-dir talosconfig secrets.tfvars local.tfstate
 expect_exit 0 ./check style
 expect_exit 0 ./check
 printf '#!/bin/sh\necho "original diagnostic" >&2\nexit 17\n' > hello
@@ -426,13 +407,21 @@ expect_exit 1 ./flow greet ready "$review"
 grep -q 'task list' "$tmp/output"
 # A task for the review or flow could never be ticked without invalidating the review.
 for task in '- [ ] 8.2 Commit, run one adversarial review and ./flow greet ready SHA' \
-            '- [x] 8.3 Run `./flow greet ready SHA`' '- [x] 8.4 Adversarial review'; do
+            '- [x] 8.3 Run `./flow greet ready SHA`' '- [x] 8.4 Adversarial review' \
+            '- [x] Run INDEPENDENT REVIEW' '- [x] Get final review.'; do
     { printf '%s\n' "$task"; git show "$good:$plan"; } > "$plan"
     snapshot
     expect_exit 1 ./flow greet ready "$review"
     grep -q 'never tasks' "$tmp/output"
 done
-echo 'OK  empty, ambiguous and unfinished checklists rejected'
+{
+    printf '%s\n' '- [x] Add adversarial input tests' '- [x] Test ./flower CLI' \
+        '- [x] Commit implementation' '- [x] Test ./flow help' '- [x] Fix final reviewer labels'
+    git show "$good:$plan"
+} > "$plan"
+snapshot
+expect_exit 0 ./flow greet ready "$review"
+echo 'OK  unfinished and circular tasks rejected, ordinary implementation tasks accepted'
 for row in '- FAIL | Greeting | ./hello | wrong word' '- BLOCKED | Greeting | ./hello | missing' \
            '- PASS | Greeting | ./hello | duplicate' '- Greeting => ./hello => FAIL'; do
     git show "$good:$plan" > "$plan"
@@ -584,6 +573,12 @@ export IMAGE="$archive"
     expect_exit 2 env PATH="$tmp/limited" ./check sbom "$archive"
     grep -q 'Missing trivy' "$tmp/output"
     ln -s "$tmp/bin/trivy" "$tmp/limited/trivy"
+    for tool in mktemp mkdir rm mv; do ln -s "$(command -v "$tool")" "$tmp/limited/$tool"; done
+    expect_exit 2 env PATH="$tmp/limited" ./check security
+    grep -q 'Missing tar' "$tmp/output"
+    expect_exit 2 env PATH="$tmp/limited" ./check image "$archive"
+    grep -q 'Missing tar' "$tmp/output"
+    ln -s "$(command -v tar)" "$tmp/limited/tar"
     expect_exit 2 env PATH="$tmp/limited" ./check image "$archive"
     grep -q 'Missing jq' "$tmp/output"
     ln -s "$(command -v jq)" "$tmp/limited/jq"
@@ -629,6 +624,16 @@ set -- .artifacts/*.cdx.json
 [ "$#" -eq 1 ] && [ -s "$1" ] || fail 'Expected exactly one SBOM'
 git check-ignore -q "$1"
 expect_exit 0 ./check sbom "$1"
+# Inventory reassessment uses only Trivy, even under an explicit native exception.
+(
+    cp check "$tmp/saved-check"
+    trap 'mv "$tmp/saved-check" check' EXIT
+    set_runner native
+    expect_exit 0 ./check security
+    mkdir "$tmp/inventory-only"
+    for tool in dirname trivy; do ln -s "$(command -v "$tool")" "$tmp/inventory-only/$tool"; done
+    expect_exit 0 env PATH="$tmp/inventory-only" ./check sbom "$1"
+)
 export FAIL_SCAN=sbom/vuln
 expect_exit 23 ./check sbom "$1"
 unset FAIL_SCAN
@@ -658,5 +663,5 @@ expect_exit 0 ./flow ship ready "$review" image "$archive"
     expect_exit 0 "$tmp/ship/flow" ship ready "$review" image 'app build.tar'
 )
 [ "$(wc -l < "$tmp/test.calls")" -eq 4 ] || fail 'Expected one project test per full check'
-[ ! -e "$tmp/docker.calls" ] && [ ! -e "$tmp/filter.calls" ] || fail 'Guest checks invoked Docker or exploration filters'
+[ ! -e "$tmp/unexpected.calls" ] || fail 'Guest checks invoked Docker or exploration filters'
 echo 'OK  flow propagates source and container failures and accepts a clean run'

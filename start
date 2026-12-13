@@ -1,5 +1,5 @@
 #!/bin/sh
-# Create a fresh local project, or reconnect a clone to the private starter.
+# Create a fresh local project, or reconnect a clone to the starter.
 set -eu
 usage() {
     echo 'Usage: ./start PROFILE NEW_DIRECTORY [--no-hook]'
@@ -10,7 +10,7 @@ help_text() {
     usage
     cat <<'HELP'
 
-Create a local Git project on main and link your private preferences.
+Create a local Git project on main and link the starter's public preferences.
 Choose a new directory under an existing parent.
 
 Profiles
@@ -156,10 +156,9 @@ focused test command. Keep the stack small. Pin tools and lock dependencies.
 1. Provision a reusable non-root dev container or VM with Git and the agent's
    tools. Limit mounts, resources and network. Keep home, credentials and Docker
    socket out. Use a disposable VM for untrusted or privileged work.
-2. The default \`runner=workspace\` in check requires \`STARTER_WORKSPACE=1\` from
-   guest provisioning only. For disposable offline checks, set runner to a
-   preloaded \`name@sha256:digest\` with sh, tar and dependencies. Document any
-   necessary \`runner=native\` exception.
+2. Pin the development image during setup. The default \`runner=workspace\`
+   in check runs directly in the guest. Set \`STARTER_WORKSPACE=1\` only there.
+   Document any necessary \`runner=native\` exception. All scans require the guest.
 3. Configure quality for strict compilation, types or schemas, warning-free lint,
    check-only formatting and behavior tests. Respect EditorConfig. Explain exceptions.
 
@@ -177,14 +176,16 @@ with the same optional security or image arguments.
 | Each final container archive | \`./check image /path/to/image.tar\` |
 | Independent inventory reassessment | \`./check sbom /path/to/inventory.cdx.json\` |
 
-Scans require Trivy. Image checks also use jq. Keep the inventory with the release.
+Provision Trivy in the guest. Allow database downloads or preload and refresh
+the databases and disable updates for offline use. Source and image scans need GNU tar.
+Image checks also need jq and sha256sum or shasum. Keep inventories with releases.
 
 $proof
 
 ## Release
 
-Test setup and build from a clean checkout of the reviewed commit. Exclude Git
-and private inputs from Docker builds. Record commit, target, archive hash, SBOM
+Test setup and build from a clean checkout of the verified commit before archival.
+Exclude Git and private inputs from Docker builds. Record commit, target, archive hash, SBOM
 and registry digest per image. Review permissions, migrations and rollback.
 Preview first. After authorized deployment, test health and the main journey.
 BRIEF
